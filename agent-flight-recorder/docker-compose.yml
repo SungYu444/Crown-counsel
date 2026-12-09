@@ -1,0 +1,50 @@
+# AI Agent Flight Recorder: local stack.
+# UNTESTED: written without Docker on the development machine (see docs/progress.md).
+# Ports are published on 127.0.0.1 only. Do not expose them publicly without TLS
+# and authentication in front (see docs/security-model.md).
+#
+#   cp .env.example .env    # set POSTGRES_PASSWORD
+#   docker compose up --build
+#   docker compose exec api afr-admin create-key --name dev --scopes read,write,admin
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: flight_recorder
+      POSTGRES_USER: flight_recorder
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flight_recorder -d flight_recorder"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # No published port: only the api container can reach the database.
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AFR_DATABASE_URL: postgresql+psycopg://flight_recorder:${POSTGRES_PASSWORD}@db:5432/flight_recorder
+      AFR_ENVIRONMENT: ${AFR_ENVIRONMENT:-development}
+      AFR_LOG_LEVEL: ${AFR_LOG_LEVEL:-INFO}
+      AFR_RETENTION_DAYS: ${AFR_RETENTION_DAYS:-30}
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+volumes:
+  pgdata:

@@ -1,0 +1,20 @@
+# SYNTHETIC DEMO PRICES. These are NOT real provider prices.
+# They exist only so the demo dashboard can show cost estimates for the
+# synthetic "demo" provider models. Do not use for real accounting.
+# Load with:  afr-admin load-pricing ../examples/demo_pricing.yaml
+prices:
+  - provider: demo
+    model: demo-model-small
+    currency: USD
+    effective_from: "2020-01-01T00:00:00Z"
+    input_per_mtok: "0.50"
+    output_per_mtok: "1.50"
+    cached_input_per_mtok: "0.05"
+    source: "synthetic demo price (not a real provider price)"
+  - provider: demo
+    model: demo-model-large
+    currency: USD
+    effective_from: "2020-01-01T00:00:00Z"
+    input_per_mtok: "5.00"
+    output_per_mtok: "15.00"
+    source: "synthetic demo price (not a real provider price)"

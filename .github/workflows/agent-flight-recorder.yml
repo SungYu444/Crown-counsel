@@ -1,0 +1,59 @@
+name: agent-flight-recorder
+
+on:
+  push:
+    paths: ["agent-flight-recorder/**", ".github/workflows/agent-flight-recorder.yml"]
+  pull_request:
+    paths: ["agent-flight-recorder/**", ".github/workflows/agent-flight-recorder.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: agent-flight-recorder
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: afr
+          POSTGRES_PASSWORD: afr-ci-only
+          POSTGRES_DB: afr_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U afr -d afr_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      AFR_TEST_DATABASE_URL: postgresql+psycopg://afr:afr-ci-only@127.0.0.1:5432/afr_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "backend[dev]" -e "sdk[dev]"
+      - name: Backend tests (unit, PostgreSQL integration, SDK end-to-end)
+        working-directory: agent-flight-recorder/backend
+        run: python -m pytest -q
+      - name: SDK tests
+        working-directory: agent-flight-recorder/sdk
+        run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: agent-flight-recorder/frontend/package-lock.json
+      - working-directory: agent-flight-recorder/frontend
+        run: npm ci --no-audit --no-fund
+      - working-directory: agent-flight-recorder/frontend
+        run: npm run build
+      - working-directory: agent-flight-recorder/frontend
+        run: npx vitest run

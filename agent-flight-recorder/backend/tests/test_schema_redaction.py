@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from app.event_types import EVENT_TYPE_SPECS, EventType, Kind, Phase, spec_for, types_where
+from app.redaction import REDACTED, redact_text, redact_value
+from app.schemas.events import EventIn
+from tests.conftest import ev
+
+
+def test_valid_event_parses():
+    e = EventIn.model_validate(ev("RUN_STARTED"))
+    assert e.event_type == "RUN_STARTED"
+
+
+@pytest.mark.parametrize("patch,needle", [
+    ({"schema_version": "2.0"}, "unsupported_schema_version"),
+    ({"schema_version": "v1"}, "schema_version"),
+    ({"trace_id": "XYZ"}, "trace_id"),
+    ({"trace_id": "0" * 32}, "trace_id"),
+    ({"span_id": "abc"}, "span ids"),
+    ({"timestamp": "2026-01-01T00:00:00"}, "timezone"),
+    ({"status": "succeeded"}, "inconsistent"),
+    ({"event_type": "lower_case"}, "event_type"),
+    ({"agent_id": "bad\nid"}, "control"),
+    ({"unexpected": 1}, "Extra inputs"),
+    ({"sequence_number": -1}, "greater than or equal"),
+])
+def test_invalid_events_rejected(patch, needle):
+    with pytest.raises(ValidationError) as exc:
+        EventIn.model_validate(ev("RUN_STARTED") | patch)
+    assert needle in str(exc.value)
+
+
+def test_minor_version_accepted():
+    assert EventIn.model_validate(ev("RUN_STARTED", schema_version="1.7"))
+
+
+def test_semantic_requirements():
+    with pytest.raises(ValidationError, match="tool_name"):
+        EventIn.model_validate(ev("TOOL_CALL_STARTED", parent="b" * 16))
+    with pytest.raises(ValidationError, match="model_name"):
+        EventIn.model_validate(ev("MODEL_CALL_COMPLETED", parent="b" * 16))
+    with pytest.raises(ValidationError, match="approval_id"):
+        EventIn.model_validate(ev("APPROVAL_REQUESTED"))
+    with pytest.raises(ValidationError, match="checkpoint_id"):
+        EventIn.model_validate(ev("CHECKPOINT_CREATED"))
+    with pytest.raises(ValidationError, match="root span"):
+        EventIn.model_validate(ev("RUN_STARTED", parent="b" * 16))
+    with pytest.raises(ValidationError, match="differ"):
+        EventIn.model_validate(ev("TASK_STARTED", span="b" * 16, parent="b" * 16))
+
+
+def test_unknown_future_event_type_accepted_as_unknown():
+    e = EventIn.model_validate(ev("PLAN_REVISED") | {"status": "info"})
+    assert spec_for(e.event_type).kind is Kind.UNKNOWN
+
+
+def test_metadata_depth_limit():
+    deep: dict = {}
+    cur = deep
+    for _ in range(10):
+        cur["x"] = {}
+        cur = cur["x"]
+    with pytest.raises(ValidationError, match="nesting"):
+        EventIn.model_validate(ev("RUN_STARTED", metadata=deep))
+
+
+def test_registry_complete_and_queryable():
+    assert set(EVENT_TYPE_SPECS) == set(EventType)
+    assert set(types_where(kind=Kind.TOOL_CALL, phase=Phase.END)) == {
+        "TOOL_CALL_COMPLETED", "TOOL_CALL_FAILED"}
+
+
+def test_redaction_keys_fail_closed():
+    out = redact_value({"token": "x", "refresh_token": "y", "accessToken": "z", "apiKey": "k",
+                        "Authorization": "Bearer abcdefghijkl", "nested": {"password": 1},
+                        "tokens": ["a"], "max_tokens": "str-under-count-key",
+                        "input_tokens": 120, "totalTokenCount": 9, "tool": "git"})
+    for k in ("token", "refresh_token", "accessToken", "apiKey", "Authorization", "tokens",
+              "max_tokens"):
+        assert out[k] == REDACTED, k
+    assert out["nested"]["password"] == REDACTED
+    assert out["input_tokens"] == 120 and out["totalTokenCount"] == 9 and out["tool"] == "git"
+
+
+@pytest.mark.parametrize("secret", [
+    "sk-abcdefghijklmnopqrstuvwx", "sk-ant-api03-abcdefghijklmnopqrstu",
+    "AKIAABCDEFGHIJKLMNOP", "ghp_abcdefghijklmnopqrstuvwxyz0123",
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcdefghijk",
+    "afr_abcdefghijklmnopqrstuvwxyz0123",
+])
+def test_redaction_patterns(secret):
+    out = redact_text(f"error calling api with {secret} please retry")
+    assert secret not in out and REDACTED in out
+
+
+def test_redaction_assignment_and_url_credentials():
+    out = redact_text("connect postgres://admin:hunter2@db/x failed; password=hunter2")
+    assert "hunter2" not in out
