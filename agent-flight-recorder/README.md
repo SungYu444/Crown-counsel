@@ -56,7 +56,7 @@ wall clock. Run status is *derived* from events at read time. See
 
 ## Quick start (verified on Windows 11, no Docker)
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) (or Python 3.12+) and Node.js 20+.
+Prerequisites: [uv](https://docs.astral.sh/uv/) (or Python 3.12+) and Node.js 22.19+ (CI uses 24).
 The development database is an embedded PostgreSQL 16 (`pgserver`). Nothing
 listens on a public interface.
 

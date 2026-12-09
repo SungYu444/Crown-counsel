@@ -3,7 +3,7 @@
 # available on the development machine and have NOT been built or run.
 # The verified local path is documented in README.md ("Quick start").
 
-FROM node:20-alpine AS frontend
+FROM node:24-alpine AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
