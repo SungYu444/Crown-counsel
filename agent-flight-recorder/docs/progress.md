@@ -122,9 +122,9 @@ Single uvicorn worker and local PostgreSQL on a Windows dev laptop:
 
 ## Known limitations
 
-* **Docker / docker-compose / GitHub Actions workflow are untested.** Docker is
-  not available on the build machine and CI has not run. These files are
-  marked as untested.
+* **Docker / docker-compose are untested** (Docker is not available on the
+  build machine). The GitHub Actions workflow **has run and passes** (backend
+  pytest against a Postgres service; frontend build + Vitest on Node 24).
 * **`.env.example` was not created.** Writing it is blocked by the
   organization's content-exclusion policy. All settings are documented in
   docs/api.md (configuration reference) instead.
@@ -143,8 +143,7 @@ Single uvicorn worker and local PostgreSQL on a Windows dev laptop:
 
 ## Exact next steps
 
-1. Run `docker compose up` on a machine with Docker and fix any issues. Then
-   let the CI workflow run once.
+1. Run `docker compose up` on a machine with Docker and fix any issues.
 2. Implement a first framework adapter, preferably LangGraph callbacks. Use
    documented hooks, add tests against the real package, and update
    integrations.md.
