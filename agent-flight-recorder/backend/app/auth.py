@@ -26,6 +26,7 @@ class Scope(StrEnum):
     READ = "read"
     WRITE = "write"
     ADMIN = "admin"
+    CHAT = "chat"
 
 
 def generate_key() -> str:
@@ -122,6 +123,24 @@ def require(scope: Scope):
         p = _authenticate(request, db)
         if scope.value not in p.scopes:
             raise ApiError(403, "forbidden", f"API key lacks '{scope.value}' scope")
+        s = get_settings()
+        if not rate_limiter.allow(p.key_id, s.rate_limit_per_second, s.rate_limit_burst):
+            raise ApiError(429, "rate_limited", "rate limit exceeded; retry later",
+                           headers={"Retry-After": "1"})
+        request.state.principal = p
+        return p
+    return dep
+
+
+def require_any(*scopes: Scope):
+    """Accept a key that has at least one of the listed scopes."""
+    wanted = frozenset(s.value for s in scopes)
+
+    def dep(request: Request, db: Session = Depends(get_db)) -> Principal:
+        p = _authenticate(request, db)
+        if p.scopes.isdisjoint(wanted):
+            raise ApiError(403, "forbidden",
+                           f"API key lacks one of: {', '.join(sorted(wanted))}")
         s = get_settings()
         if not rate_limiter.allow(p.key_id, s.rate_limit_per_second, s.rate_limit_burst):
             raise ApiError(429, "rate_limited", "rate limit exceeded; retry later",

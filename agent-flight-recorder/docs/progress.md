@@ -35,7 +35,8 @@ from here. Nothing below is listed as done unless it was run and verified.
 | 9 Deterministic search | done; RAG **not implemented** | test_search_filters_and_pagination |
 | 10 Read-only replay | done | timeline ordering test; Playwright replay steps |
 | 11 Checkpoint observability | done (discovery and display; no restore) | API listing; Run detail and Agent pages |
-| 12 Integrations | generic SDK + JSONL log adapter only; **no framework adapters** | adapter tests; see integrations.md |
+| 12 Integrations | SDK + JSONL; Hermes/VPS/Cursor **bridges** (not in-process framework adapters) | connectors/; see integrations.md, crown-counsel.md |
+| HQ Registry + chat + Floor | done (local) | backend/tests/test_crown_counsel.py (5); Floor/Inbox/Registry UI |
 | 13 Security | done | auth/scope/rate-limit/redaction/size tests; DB-error 503 test |
 | 14 Performance | done (measured) | `scripts/load_test.py`; docs/performance.md |
 | 15 Demo agents (5 synthetic) + real example | done | `scripts/run_demo.py`; `examples/simple_agent.py` run with backend up and down |
@@ -77,7 +78,7 @@ from here. Nothing below is listed as done unless it was run and verified.
 
 | Suite | Command (from the folder shown) | Result |
 |-------|------------------|--------|
-| Backend (unit + PostgreSQL integration + SDK e2e) | `backend/`: `..\.venv\Scripts\python.exe -m pytest -p no:warnings` | **78 passed** |
+| Backend (unit + PostgreSQL integration + SDK e2e + Crown Counsel) | `backend/`: `..\.venv\Scripts\python.exe -m pytest -p no:warnings` | **83 passed** (macOS, 2026-04-11; includes test_crown_counsel.py) |
 | SDK | `sdk/`: `..\.venv\Scripts\python.exe -m pytest -q` | **31 passed** |
 | Frontend unit | `frontend/`: `npx.cmd vitest run` | **19 passed** |
 | Frontend build | `frontend/`: `npm.cmd run build` | OK |

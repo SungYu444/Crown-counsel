@@ -32,6 +32,8 @@ class EventType(StrEnum):
     CHECKPOINT_CREATED = "CHECKPOINT_CREATED"
     HEARTBEAT = "HEARTBEAT"
     WARNING = "WARNING"
+    CHAT_MESSAGE_SENT = "CHAT_MESSAGE_SENT"
+    CHAT_MESSAGE_RECEIVED = "CHAT_MESSAGE_RECEIVED"
 
 
 class EventStatus(StrEnum):
@@ -53,6 +55,7 @@ class Kind(StrEnum):
     CHECKPOINT = "checkpoint"
     HEARTBEAT = "heartbeat"
     WARNING = "warning"
+    CHAT = "chat"
     UNKNOWN = "unknown"
 
 
@@ -117,6 +120,8 @@ EVENT_TYPE_SPECS: dict[EventType, EventTypeSpec] = {
     EventType.CHECKPOINT_CREATED: EventTypeSpec(Kind.CHECKPOINT, _P, _N, _st.SUCCEEDED),
     EventType.HEARTBEAT: EventTypeSpec(Kind.HEARTBEAT, _P, _N, _st.INFO),
     EventType.WARNING: EventTypeSpec(Kind.WARNING, _P, _N, _st.INFO),
+    EventType.CHAT_MESSAGE_SENT: EventTypeSpec(Kind.CHAT, _P, _N, _st.INFO),
+    EventType.CHAT_MESSAGE_RECEIVED: EventTypeSpec(Kind.CHAT, _P, _N, _st.INFO),
 }
 
 UNKNOWN_SPEC = EventTypeSpec(Kind.UNKNOWN, Phase.POINT, Outcome.NONE, EventStatus.INFO)

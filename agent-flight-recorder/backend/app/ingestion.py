@@ -21,7 +21,7 @@ from app.config import Settings
 from app.costs import compute_cost, find_price, pricing_cache
 from app.errors import _clean_validation
 from app.event_types import EventType, Kind, Outcome, Phase, is_known, spec_for
-from app.models import Event, Run
+from app.models import Event, RegisteredAgent, Run
 from app.redaction import redact_text, redact_value
 from app.schemas.events import EventIn, EventResult, IngestResponse
 from app.sse import broker
@@ -111,7 +111,18 @@ class _RunDelta:
     unpriced: int = 0
     producer: uuid.UUID | None = None
     is_demo: bool = False
+    parent_agent_id: str | None = None
+    parent_run_id: str | None = None
+    orchestration_id: str | None = None
+    role: str | None = None
     restart_events: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _meta_str(meta: dict[str, Any], key: str) -> str | None:
+    v = meta.get(key)
+    if isinstance(v, str) and 0 < len(v) <= 200:
+        return v
+    return None
 
 
 def _accumulate(deltas: dict[str, _RunDelta], row: dict[str, Any]) -> None:
@@ -126,15 +137,20 @@ def _accumulate(deltas: dict[str, _RunDelta], row: dict[str, Any]) -> None:
     d.first_event_at = ts if d.first_event_at is None else min(d.first_event_at, ts)
     d.last_event_at = ts if d.last_event_at is None else max(d.last_event_at, ts)
     d.producer = row["producer_id"] or d.producer
-    if row["metadata"].get("demo") is True:
+    meta = row["metadata"] or {}
+    if meta.get("demo") is True:
         d.is_demo = True
+    d.parent_agent_id = d.parent_agent_id or _meta_str(meta, "parent_agent_id")
+    d.parent_run_id = d.parent_run_id or _meta_str(meta, "parent_run_id")
+    d.orchestration_id = d.orchestration_id or _meta_str(meta, "orchestration_id")
+    d.role = d.role or _meta_str(meta, "role")
     if spec.kind is Kind.RUN and spec.phase is Phase.START:
         d.started_at = ts
         d.name = row["name"] or d.name
     if spec.kind is Kind.RUN and spec.phase is Phase.END:
         if d.terminal is None or ts >= d.terminal[0]:
             d.terminal = (ts, row["event_type"], row["event_id"])
-        if spec.outcome is Outcome.FAILURE and row["metadata"].get("interrupted") is True:
+        if spec.outcome is Outcome.FAILURE and meta.get("interrupted") is True:
             d.interrupted_event = row["event_id"]
     if spec.is_failure and spec.kind is not Kind.APPROVAL:
         d.error_count += 1
@@ -157,12 +173,13 @@ INSERT INTO runs (run_id, agent_id, session_id, trace_id, name, started_at, ende
   first_event_at, last_event_at, last_ingested_at, terminal_event_type, terminal_event_id,
   interrupted, interrupted_evidence_event_id, event_count, error_count, tool_call_count,
   model_call_count, input_tokens, output_tokens, cached_tokens, estimated_cost,
-  unpriced_model_calls, last_producer_id, is_demo)
+  unpriced_model_calls, last_producer_id, is_demo,
+  parent_agent_id, parent_run_id, orchestration_id, role)
 VALUES (:run_id, :agent_id, :session_id, :trace_id, :name, :started_at, :ended_at,
   :first_event_at, :last_event_at, now(), :terminal_type, :terminal_id,
   :interrupted, :interrupted_event, :event_count, :error_count, :tool_calls,
   :model_calls, :input_tokens, :output_tokens, :cached_tokens, :cost, :unpriced, :producer,
-  :is_demo)
+  :is_demo, :parent_agent_id, :parent_run_id, :orchestration_id, :role)
 ON CONFLICT (run_id) DO UPDATE SET
   name = COALESCE(runs.name, EXCLUDED.name),
   started_at = LEAST(runs.started_at, EXCLUDED.started_at),
@@ -191,7 +208,11 @@ ON CONFLICT (run_id) DO UPDATE SET
   estimated_cost = runs.estimated_cost + EXCLUDED.estimated_cost,
   unpriced_model_calls = runs.unpriced_model_calls + EXCLUDED.unpriced_model_calls,
   last_producer_id = COALESCE(EXCLUDED.last_producer_id, runs.last_producer_id),
-  is_demo = runs.is_demo OR EXCLUDED.is_demo
+  is_demo = runs.is_demo OR EXCLUDED.is_demo,
+  parent_agent_id = COALESCE(runs.parent_agent_id, EXCLUDED.parent_agent_id),
+  parent_run_id = COALESCE(runs.parent_run_id, EXCLUDED.parent_run_id),
+  orchestration_id = COALESCE(runs.orchestration_id, EXCLUDED.orchestration_id),
+  role = COALESCE(runs.role, EXCLUDED.role)
 """)
 
 # Restart evidence: a new AGENT_STARTED from a *different* producer means earlier
@@ -222,6 +243,8 @@ def _upsert_runs(db: Session, deltas: dict[str, _RunDelta]) -> None:
             "input_tokens": d.input_tokens, "output_tokens": d.output_tokens,
             "cached_tokens": d.cached_tokens, "cost": d.cost, "unpriced": d.unpriced,
             "producer": d.producer, "is_demo": d.is_demo,
+            "parent_agent_id": d.parent_agent_id, "parent_run_id": d.parent_run_id,
+            "orchestration_id": d.orchestration_id, "role": d.role,
         })
 
 
@@ -288,6 +311,7 @@ def ingest(db: Session, raw_events: list[Any], settings: Settings) -> IngestResp
                 db.execute(_MARK_RESTART, {"event_id": row["event_id"], "agent_id": row["agent_id"],
                                            "at": row["occurred_at"],
                                            "producer_id": row["producer_id"]})
+        _touch_registered_agents(db, [r for _, r in rows if r["event_id"] in inserted])
         db.commit()
         if inserted:
             run_ids = sorted({r["run_id"] for _, r in rows if r["event_id"] in inserted})
@@ -301,6 +325,32 @@ def ingest(db: Session, raw_events: list[Any], settings: Settings) -> IngestResp
         rejected=sum(r.status == "rejected" for r in final),
         results=final,
     )
+
+
+def _touch_registered_agents(db: Session, rows: list[dict[str, Any]]) -> None:
+    """Update registry last-seen timestamps when registered agents emit events."""
+    by_agent: dict[str, datetime] = {}
+    heartbeat_agents: set[str] = set()
+    for row in rows:
+        aid = row["agent_id"]
+        ts = row["occurred_at"]
+        prev = by_agent.get(aid)
+        if prev is None or ts > prev:
+            by_agent[aid] = ts
+        if row["event_type"] == EventType.HEARTBEAT.value:
+            heartbeat_agents.add(aid)
+    if not by_agent:
+        return
+    agents = db.execute(
+        select(RegisteredAgent).where(RegisteredAgent.agent_id.in_(list(by_agent)))
+    ).scalars().all()
+    for agent in agents:
+        ts = by_agent[agent.agent_id]
+        agent.last_activity_at = ts
+        if agent.agent_id in heartbeat_agents:
+            agent.last_heartbeat_at = ts
+        if agent.status == "offline":
+            agent.status = "online"
 
 
 __all__ = ["ingest"]

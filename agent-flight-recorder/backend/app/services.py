@@ -73,6 +73,10 @@ def run_to_dict(run: Run, settings: Settings, now: datetime | None = None) -> di
         "interrupted_evidence_event_id": str(run.interrupted_evidence_event_id)
         if run.interrupted_evidence_event_id else None,
         "is_demo": run.is_demo,
+        "parent_agent_id": run.parent_agent_id,
+        "parent_run_id": run.parent_run_id,
+        "orchestration_id": run.orchestration_id,
+        "role": run.role,
     }
 
 

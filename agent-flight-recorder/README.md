@@ -1,8 +1,14 @@
-# AI Agent Flight Recorder
+# Crown Counsel / AI Agent Flight Recorder
 
-An observability, debugging, and execution-analysis platform for autonomous AI
-agents. It is self-hosted, works with any agent framework and any LLM provider,
-and is **read-only with respect to your agents**.
+**Crown Counsel** is the Agent HQ built on this codebase: a live **Agent Floor**,
+unified **Inbox**, **registry**, and connectors for Hermes / VPS / Cursor, on top
+of the Flight Recorder telemetry core. See [docs/crown-counsel.md](docs/crown-counsel.md)
+and [docs/orchestration.md](docs/orchestration.md).
+
+The telemetry core remains an observability, debugging, and execution-analysis
+platform for autonomous AI agents. It is self-hosted, works with any agent
+framework and any LLM provider, and the **event stream is still observation-first**
+(chat/control is a separate plane).
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -271,6 +277,8 @@ PostgreSQL. Events use about 0.9 KB each on disk, including indexes.
 [integrations](docs/integrations.md) ·
 [performance](docs/performance.md) ·
 [troubleshooting](docs/troubleshooting.md) ·
-[progress](docs/progress.md)
+[progress](docs/progress.md) ·
+[crown counsel](docs/crown-counsel.md) ·
+[orchestration](docs/orchestration.md)
 
 License: Apache-2.0 (as declared in the package metadata).

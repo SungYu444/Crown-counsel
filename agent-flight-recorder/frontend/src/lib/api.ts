@@ -68,7 +68,11 @@ export async function apiGet<T>(path: string, params?: Params, signal?: AbortSig
   return handle<T>(resp);
 }
 
-export async function apiSend<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+export async function apiSend<T>(
+  method: "POST" | "DELETE" | "PATCH" | "PUT",
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const resp = await fetch(`/api${path}`, {
     method,
     headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
