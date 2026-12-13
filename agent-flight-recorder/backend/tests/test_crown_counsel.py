@@ -39,13 +39,16 @@ def test_registry_crud(client, keys):
     }
 
 
-def test_chat_send_and_agent_poll(client, keys):
+def test_chat_send_and_agent_poll(client, keys, db):
+    from app.auth import create_api_key
+
     client.post("/api/registry/agents", headers=auth(keys["admin"]), json={
         "agent_id": "vps-bot",
         "display_name": "VPS Bot",
         "runtime": "vps",
         "role": "solo",
     })
+    agent_key = create_api_key(db, "vps-bot", ["write"], agent_id="vps-bot")
     sent = client.post("/api/chat/send", headers=auth(keys["chat"]), json={
         "agent_id": "vps-bot",
         "content": "Hello worker",
@@ -56,18 +59,18 @@ def test_chat_send_and_agent_poll(client, keys):
     assert data["delivery"]["status"] == "pending"
     thread_id = data["thread_id"]
 
-    pending = client.get("/api/chat/agent/pending", headers=auth(keys["write"]),
+    pending = client.get("/api/chat/agent/pending", headers=auth(agent_key),
                          params={"agent_id": "vps-bot"})
     assert pending.status_code == 200
     assert pending.json()["count"] == 1
     assert pending.json()["messages"][0]["content"] == "Hello worker"
 
     # Second poll is empty (acked)
-    pending2 = client.get("/api/chat/agent/pending", headers=auth(keys["write"]),
+    pending2 = client.get("/api/chat/agent/pending", headers=auth(agent_key),
                           params={"agent_id": "vps-bot"})
     assert pending2.json()["count"] == 0
 
-    reply = client.post("/api/chat/agent/reply", headers=auth(keys["write"]), json={
+    reply = client.post("/api/chat/agent/reply", headers=auth(agent_key), json={
         "agent_id": "vps-bot",
         "thread_id": thread_id,
         "content": "Acknowledged",
@@ -133,6 +136,59 @@ def test_orchestration_metadata_on_run(client, keys):
     assert body.get("parent_run_id") == "boss-run"
     assert body.get("parent_agent_id") == "supervisor"
     assert body.get("role") == "worker"
+
+
+def test_agent_chat_identity_follows_the_key(client, keys, db):
+    """A write key can only drain and reply as the agent it was minted for."""
+    from app.auth import create_api_key
+
+    for agent_id, name in (("agent-a", "A"), ("agent-b", "B")):
+        created = client.post("/api/registry/agents", headers=auth(keys["admin"]), json={
+            "agent_id": agent_id, "display_name": name, "runtime": "vps",
+        })
+        assert created.status_code == 201, created.text
+    key_a = create_api_key(db, "agent-a", ["write"], agent_id="agent-a")
+    key_b = create_api_key(db, "agent-b", ["write"], agent_id="agent-b")
+
+    sent = client.post("/api/chat/send", headers=auth(keys["chat"]), json={
+        "agent_id": "agent-b", "content": "for B only",
+    })
+    assert sent.status_code == 200, sent.text
+    thread_id = sent.json()["thread_id"]
+
+    unbound = client.get("/api/chat/agent/pending", headers=auth(keys["write"]),
+                         params={"agent_id": "agent-b"})
+    assert unbound.status_code == 403
+
+    cross = client.get("/api/chat/agent/pending", headers=auth(key_a),
+                       params={"agent_id": "agent-b"})
+    assert cross.status_code == 403
+
+    forged = client.post("/api/chat/agent/reply", headers=auth(key_a), json={
+        "agent_id": "agent-b", "content": "I am B",
+    })
+    assert forged.status_code == 403
+
+    # The failed calls must not acknowledge B's queue or insert a reply.
+    pending = client.get("/api/chat/agent/pending", headers=auth(key_b),
+                         params={"agent_id": "agent-b"})
+    assert pending.status_code == 200
+    assert pending.json()["count"] == 1
+    assert pending.json()["messages"][0]["content"] == "for B only"
+
+    msgs = client.get(f"/api/chat/threads/{thread_id}/messages", headers=auth(keys["read"]))
+    assert [m["direction"] for m in msgs.json()["messages"]] == ["outbound"]
+
+
+def test_create_key_agent_binding_rules(db):
+    import pytest
+
+    from app.auth import create_api_key
+
+    with pytest.raises(ValueError, match="not registered"):
+        create_api_key(db, "missing", ["write"], agent_id="no-such-agent")
+    with pytest.raises(ValueError, match="write scope"):
+        create_api_key(db, "reader", ["read"], agent_id="no-such-agent")
 
 
 def test_chat_requires_scope(client, keys):

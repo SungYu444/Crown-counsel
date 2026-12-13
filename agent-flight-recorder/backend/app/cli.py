@@ -20,7 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ck = sub.add_parser("create-key", help="create an API key (printed once)")
     ck.add_argument("--name", required=True)
-    ck.add_argument("--scopes", required=True, help="comma separated: read,write,admin")
+    ck.add_argument("--scopes", required=True, help="comma separated: read,write,admin,chat")
+    ck.add_argument("--agent-id", default=None,
+                    help="registered agent this write key may poll and reply as")
     sub.add_parser("list-keys")
     rk = sub.add_parser("revoke-key")
     rk.add_argument("key_id", type=int)
@@ -33,13 +35,21 @@ def main(argv: list[str] | None = None) -> int:
     db = SessionLocal()
     try:
         if args.cmd == "create-key":
-            key = create_api_key(db, args.name, [s.strip() for s in args.scopes.split(",")])
+            try:
+                key = create_api_key(
+                    db, args.name, [s.strip() for s in args.scopes.split(",") if s.strip()],
+                    agent_id=args.agent_id,
+                )
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
             print(key)
             print("Store this key now; it cannot be shown again.", file=sys.stderr)
         elif args.cmd == "list-keys":
             for k in db.execute(select(ApiKey).order_by(ApiKey.id)).scalars():
                 print(json.dumps({"id": k.id, "name": k.name, "prefix": k.prefix,
-                                  "scopes": k.scopes, "revoked": k.revoked_at is not None,
+                                  "scopes": k.scopes, "agent_id": k.agent_id,
+                                  "revoked": k.revoked_at is not None,
                                   "last_used_at": str(k.last_used_at) if k.last_used_at
                                   else None}))
         elif args.cmd == "revoke-key":

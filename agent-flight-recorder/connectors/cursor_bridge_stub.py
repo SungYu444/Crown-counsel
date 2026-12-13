@@ -7,7 +7,7 @@ This stub:
   - Queues outbound HQ messages for a local Cursor operator / future API
   - Accepts manual replies from stdin for wiring tests
 
-Environment: AFR_ENDPOINT, AFR_API_KEY (write), AFR_AGENT_ID
+Environment: AFR_ENDPOINT, AFR_API_KEY (write, --agent-id = AFR_AGENT_ID), AFR_AGENT_ID
 """
 from __future__ import annotations
 

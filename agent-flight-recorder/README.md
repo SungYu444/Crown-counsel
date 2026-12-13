@@ -79,7 +79,9 @@ cd backend
 ..\.venv\Scripts\alembic.exe upgrade head
 
 # 3. API keys (printed once; only hashes are kept). One pair per deployment.
-#    Dashboard key goes in the browser. Agents key stays on agent machines.
+#    Dashboard key goes in the browser. The write key below is for telemetry.
+#    Inbox poll/reply needs a separate write key per agent, after it is registered:
+#    afr-admin create-key --name <agent_id> --scopes write --agent-id <agent_id>
 ..\.venv\Scripts\afr-admin.exe create-key --name agents    --scopes write
 ..\.venv\Scripts\afr-admin.exe create-key --name dashboard --scopes read,chat,admin
 

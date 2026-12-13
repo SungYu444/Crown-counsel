@@ -9,7 +9,7 @@ Runs alongside a Hermes agent on a VPS. It:
 
 Environment:
   AFR_ENDPOINT       e.g. https://crown.example.com
-  AFR_API_KEY        write-scoped key
+  AFR_API_KEY        write-scoped key created with --agent-id equal to AFR_AGENT_ID
   AFR_AGENT_ID       registered agent_id (e.g. hermes-vps)
   HERMES_CHAT_URL    optional local URL that accepts POST {"content": "..."}
                      If unset, replies with a stub acknowledgement (for wiring tests).

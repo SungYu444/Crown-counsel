@@ -30,6 +30,9 @@ Create keys after migrate, in that database:
 ```bash
 afr-admin create-key --name dashboard --scopes read,chat,admin
 afr-admin create-key --name agents    --scopes write
+# After the agent is registered, mint a write key bound to that agent_id.
+# Inbox poll and reply accept only this key for that agent.
+afr-admin create-key --name hermes-vps --scopes write --agent-id hermes-vps
 ```
 
 | Keep out of git | Why |
@@ -54,9 +57,13 @@ people to run their own copy.
 
 Each deployment has its own keys. The dashboard key is a password for the
 person operating that copy. They paste it into the page. The browser keeps it
-in `sessionStorage` for that tab only. The agents key is a different secret,
-with only the `write` scope, and it stays on the machines that run agents.
-It is never pasted into the browser.
+in `sessionStorage` for that tab only. Write keys are separate secrets, with
+only the `write` scope, and each one stays on the machine that runs that agent.
+They are never pasted into the browser.
+
+A shared write key with no `--agent-id` can still submit telemetry. It cannot
+poll another agent's queue or post a reply under that agent's name. Each agent
+host holds the write key minted for its own `agent_id`.
 
 That split is what makes the source safe to share:
 
@@ -77,12 +84,15 @@ loses access together, which matches a single operator.
 |-------|-----|
 | `read` | Dashboard, Floor, Inbox read |
 | `chat` | Send messages from HQ (`admin` also allowed) |
-| `write` | Agents: events, poll pending, post replies. Not for the browser |
+| `write` | Agents: events. Poll and reply only when the key is bound with `--agent-id`. Not for the browser |
 | `admin` | Register/update agents, pricing, etc. |
 
 ```bash
 afr-admin create-key --name dashboard --scopes read,chat,admin
 afr-admin create-key --name agents    --scopes write
+# After the agent is registered, mint a write key bound to that agent_id.
+# Inbox poll and reply accept only this key for that agent.
+afr-admin create-key --name hermes-vps --scopes write --agent-id hermes-vps
 ```
 
 ## Wire Hermes on a VPS
@@ -93,7 +103,7 @@ afr-admin create-key --name agents    --scopes write
 
 ```bash
 export AFR_ENDPOINT=https://your-host
-export AFR_API_KEY=afr_…   # write
+export AFR_API_KEY=afr_…   # write key created with --agent-id hermes-vps
 export AFR_AGENT_ID=hermes-vps
 export HERMES_CHAT_URL=http://127.0.0.1:PORT/chat   # if Hermes exposes one
 python connectors/hermes_bridge.py

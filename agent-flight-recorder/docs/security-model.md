@@ -10,6 +10,7 @@ never restores checkpoints, and never acts as an authorization authority.
 |---|---|
 | Secrets leak into telemetry (API keys in errors, prompts, tool args) | SDK captures no payloads by default; SDK + server redaction pipelines (key- and pattern-based); error messages truncated. |
 | Unauthenticated ingestion / data poisoning | Write-scoped API keys required for ingestion; read-scoped keys for dashboard/API; admin scope for config. |
+| One write key impersonates another agent on the inbox | `GET /api/chat/agent/pending` and `POST /api/chat/agent/reply` act only as the registered agent stored on that key (`afr-admin create-key --agent-id`). An unbound key, or a request whose `agent_id` differs from the key, is rejected and does not acknowledge the queue. |
 | Stolen database dump reveals keys | API keys stored as SHA-256 hashes of 256-bit random secrets (salting unnecessary for high-entropy keys); only an 8-char prefix is stored in clear for identification. |
 | Abuse / resource exhaustion | Request body limit, batch size limit, metadata size/depth limits, per-key token-bucket rate limits, bounded queries and pagination, bounded SSE queues. |
 | Stored XSS / prompt injection via recorded content | All recorded content treated as untrusted data; React escapes text by default; no `dangerouslySetInnerHTML`; strict CSP (`default-src 'self'`); metadata rendered as text JSON. Recorded content is never sent to an LLM. |
@@ -24,7 +25,7 @@ never restores checkpoints, and never acts as an authorization authority.
 
 | Scope | Allows |
 |---|---|
-| `write` | `POST /api/events`, `POST /api/events/batch`, agent chat poll and reply. This key stays on agent hosts, not in the browser. |
+| `write` | `POST /api/events` and `POST /api/events/batch`. Agent chat poll and reply only when the key was created with `--agent-id` for that registered agent. The key stays on that agent's host, not in the browser. |
 | `read` | All `GET /api/*` dashboard/query endpoints and `/api/stream` |
 | `chat` | Send Inbox messages (`admin` may also send) |
 | `admin` | Registry changes, pricing, suppressions, audit log read (implies nothing else; give keys multiple scopes explicitly) |

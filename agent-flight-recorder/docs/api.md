@@ -11,7 +11,8 @@ are created with the CLI and stored only as SHA-256 hashes.
 
 ```powershell
 cd backend
-afr-admin create-key --name agents    --scopes write                 # agent hosts only
+afr-admin create-key --name agents    --scopes write                 # telemetry on agent hosts
+afr-admin create-key --name hermes-vps --scopes write --agent-id hermes-vps  # that agent's inbox
 afr-admin create-key --name dashboard --scopes read,chat,admin       # the browser
 afr-admin list-keys
 afr-admin revoke-key <id>
@@ -22,7 +23,7 @@ See [crown-counsel.md](crown-counsel.md).
 
 | Scope | Allows |
 |-------|--------|
-| `write` | `POST /api/events`, `POST /api/events/batch`, `GET /api/chat/agent/pending`, `POST /api/chat/agent/reply`. It cannot read the dashboard. |
+| `write` | `POST /api/events`, `POST /api/events/batch`. `GET /api/chat/agent/pending` and `POST /api/chat/agent/reply` only for the registered agent passed as `--agent-id` when the key was created. The request `agent_id` must match that binding. An unbound write key cannot poll or reply. It cannot read the dashboard. |
 | `read` | All `GET /api/*`, `GET /api/stream`, and `POST /api/runs/{id}/analyze` (re-runs read-only analysis). |
 | `chat` | `POST /api/chat/send`. `admin` may also send. |
 | `admin` | `/api/admin/*` and the agent registry. Every admin change is written to the audit log. |

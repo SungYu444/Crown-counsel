@@ -6,7 +6,7 @@ Any long-running agent on a VPS can use this pattern:
   - Reply via /api/chat/agent/reply
   - Emit telemetry with the flight_recorder SDK (optional)
 
-Environment: AFR_ENDPOINT, AFR_API_KEY (write), AFR_AGENT_ID, POLL_INTERVAL_S
+Environment: AFR_ENDPOINT, AFR_API_KEY (write, --agent-id = AFR_AGENT_ID), AFR_AGENT_ID, POLL_INTERVAL_S
 """
 from __future__ import annotations
 

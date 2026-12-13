@@ -36,7 +36,7 @@ class AgentReplyIn(BaseModel):
     thread_id: uuid.UUID | None = None
     message_type: str = Field(default="chat", max_length=32)
     metadata: dict[str, Any] = Field(default_factory=dict)
-    # Agents authenticate with write scope and identify themselves
+    # Must match the agent bound to this write key. The key, not this field, is the identity.
     agent_id: str = Field(min_length=1, max_length=200)
 
 
@@ -67,6 +67,23 @@ def _thread_dict(t: ChatThread, *, preview: str | None = None) -> dict[str, Any]
         "last_message_at": t.last_message_at,
         "preview": preview,
     }
+
+
+def _bound_agent(db: Session, principal: Principal, claimed: str) -> RegisteredAgent:
+    """Resolve the caller to the registered agent bound to their write key.
+
+    The request's agent_id is checked, never trusted. A mismatch or an unbound
+    key is rejected before any queue read or acknowledgement.
+    """
+    bound = principal.agent_id
+    if not bound:
+        raise ApiError(403, "forbidden", "write key is not bound to an agent")
+    if claimed != bound:
+        raise ApiError(403, "forbidden", "agent_id does not match this key")
+    agent = db.get(RegisteredAgent, bound)
+    if agent is None:
+        raise ApiError(404, "not_found", "agent not registered")
+    return agent
 
 
 def _get_or_create_thread(db: Session, agent_id: str,
@@ -169,21 +186,19 @@ def send_message(body: SendIn, principal: Principal = CHAT,
 
 
 @router.post("/agent/reply")
-def agent_reply(body: AgentReplyIn, _: Principal = WRITE,
+def agent_reply(body: AgentReplyIn, principal: Principal = WRITE,
                 db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Agents (write key) post replies into the inbox."""
+    """Agents post replies into the inbox as the agent bound to their write key."""
     if body.message_type not in VALID_MESSAGE_TYPES:
         raise ApiError(400, "invalid_message_type",
                        f"message_type must be one of: {', '.join(sorted(VALID_MESSAGE_TYPES))}")
-    agent = db.get(RegisteredAgent, body.agent_id)
-    if agent is None:
-        raise ApiError(404, "not_found", "agent not registered")
-    thread = _get_or_create_thread(db, body.agent_id, body.thread_id)
+    agent = _bound_agent(db, principal, body.agent_id)
+    thread = _get_or_create_thread(db, agent.agent_id, body.thread_id)
     now = datetime.now(timezone.utc)
     msg = ChatMessage(
         id=uuid.uuid4(),
         thread_id=thread.id,
-        agent_id=body.agent_id,
+        agent_id=agent.agent_id,
         direction="inbound",
         role="agent",
         content=body.content,
@@ -204,7 +219,7 @@ def agent_reply(body: AgentReplyIn, _: Principal = WRITE,
     broker.publish({
         "type": "chat",
         "thread_id": str(thread.id),
-        "agent_id": body.agent_id,
+        "agent_id": agent.agent_id,
         "message_id": str(msg.id),
         "direction": "inbound",
     })
@@ -212,16 +227,14 @@ def agent_reply(body: AgentReplyIn, _: Principal = WRITE,
 
 
 @router.get("/agent/pending")
-def agent_pending(_: Principal = WRITE, db: Session = Depends(get_db),
+def agent_pending(principal: Principal = WRITE, db: Session = Depends(get_db),
                   agent_id: str = Query(..., min_length=1, max_length=200),
                   limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
-    """Agents poll for outbound messages queued for them (VPS / Hermes without webhook)."""
-    agent = db.get(RegisteredAgent, agent_id)
-    if agent is None:
-        raise ApiError(404, "not_found", "agent not registered")
+    """Agents poll for outbound messages queued for the agent bound to their key."""
+    agent = _bound_agent(db, principal, agent_id)
     rows = db.execute(
         select(ChatMessage).where(
-            ChatMessage.agent_id == agent_id,
+            ChatMessage.agent_id == agent.agent_id,
             ChatMessage.direction == "outbound",
             ChatMessage.delivery_status == "pending",
         ).order_by(ChatMessage.created_at.asc()).limit(limit)
@@ -236,5 +249,5 @@ def agent_pending(_: Principal = WRITE, db: Session = Depends(get_db),
         m.delivered_at = now
     db.commit()
     if rows:
-        broker.publish({"type": "chat", "agent_id": agent_id, "acked": len(rows)})
+        broker.publish({"type": "chat", "agent_id": agent.agent_id, "acked": len(rows)})
     return {"messages": [_msg_dict(m) for m in rows], "count": len(rows)}
