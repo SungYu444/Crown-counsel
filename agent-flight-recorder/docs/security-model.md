@@ -10,11 +10,12 @@ never restores checkpoints, and never acts as an authorization authority.
 |---|---|
 | Secrets leak into telemetry (API keys in errors, prompts, tool args) | SDK captures no payloads by default; SDK + server redaction pipelines (key- and pattern-based); error messages truncated. |
 | Unauthenticated ingestion / data poisoning | Write-scoped API keys required for ingestion; read-scoped keys for dashboard/API; admin scope for config. |
+| One write key impersonates another agent on the inbox | `GET /api/chat/agent/pending` and `POST /api/chat/agent/reply` act only as the registered agent stored on that key (`afr-admin create-key --agent-id`). An unbound key, or a request whose `agent_id` differs from the key, is rejected and does not acknowledge the queue. |
 | Stolen database dump reveals keys | API keys stored as SHA-256 hashes of 256-bit random secrets (salting unnecessary for high-entropy keys); only an 8-char prefix is stored in clear for identification. |
 | Abuse / resource exhaustion | Request body limit, batch size limit, metadata size/depth limits, per-key token-bucket rate limits, bounded queries and pagination, bounded SSE queues. |
 | Stored XSS / prompt injection via recorded content | All recorded content treated as untrusted data; React escapes text by default; no `dangerouslySetInnerHTML`; strict CSP (`default-src 'self'`); metadata rendered as text JSON. Recorded content is never sent to an LLM. |
 | Dashboard used to bypass agent approvals | No endpoint changes approval state. Approval records are informational only. |
-| Exposure to the internet | Backend binds `127.0.0.1` by default; Compose publishes on `127.0.0.1` only. Public exposure requires a TLS reverse proxy (documented, not provided). |
+| Exposure to the internet | Backend binds `127.0.0.1` by default; Compose publishes on `127.0.0.1` only. A public hostname needs a TLS reverse proxy in front. The dashboard still requires an API key. |
 | Log leakage | Structured logs never include request bodies, headers, or API keys; only key prefix/ids. |
 | Unbounded retention | `AFR_RETENTION_DAYS` (default 30) enforced by background job. |
 | Admin changes unnoticed | Admin actions (key create/revoke, pricing, suppressions) written to `audit_log`. |
@@ -24,12 +25,22 @@ never restores checkpoints, and never acts as an authorization authority.
 
 | Scope | Allows |
 |---|---|
-| `write` | `POST /api/events`, `POST /api/events/batch` |
+| `write` | `POST /api/events` and `POST /api/events/batch`. Agent chat poll and reply only when the key was created with `--agent-id` for that registered agent. The key stays on that agent's host, not in the browser. |
 | `read` | All `GET /api/*` dashboard/query endpoints and `/api/stream` |
-| `admin` | Pricing and suppression changes, audit log read (implies nothing else; give keys multiple scopes explicitly) |
+| `chat` | Send Inbox messages (`admin` may also send) |
+| `admin` | Registry changes, pricing, suppressions, audit log read (implies nothing else; give keys multiple scopes explicitly) |
 
 Keys are created with the CLI (`afr-admin create-key`), which prints the secret
-once. `/health` and `/ready` are unauthenticated and reveal no data.
+once. Only a SHA-256 hash is stored. `/health` and `/ready` are unauthenticated
+and reveal no data.
+
+Other people run their own deployment. They copy `.env.example` to `.env`,
+choose their own database password, and create their own keys. Those files and
+keys are gitignored. A browser key is the right login for one operator per
+deployment: it is a password for that copy of Crown Counsel, not a credential
+shipped with the source. User accounts are only needed when several people
+share one server and must be revoked separately. See
+[crown-counsel.md](crown-counsel.md).
 
 ## Captured by default (SDK)
 
@@ -77,8 +88,12 @@ reviewing the pipeline and adding custom redactors.
 ## Known limitations
 
 * No built-in TLS; put a reverse proxy in front for any non-localhost use.
-* No user accounts/SSO — API keys only. The dashboard key is held in
-  `sessionStorage` (cleared when the tab closes); an XSS bug could read it,
-  which the CSP mitigates but cannot rule out.
+  The proxy should serve the dashboard and the API on one origin so the
+  browser key is not sent cross-origin. Leave `AFR_CORS_ORIGINS` empty then.
+* No user accounts/SSO. API keys are the login, one set per deployment.
+  The dashboard key (`read`, plus `chat` and `admin` for the operator) is held
+  in `sessionStorage` and cleared when the tab closes. An XSS bug could read
+  it, which the CSP mitigates but cannot rule out. The `write` key must not
+  be the key pasted into the browser.
 * Rate limiting is in-process (single worker deployment).
 * Event loss is possible by design (bounded SDK buffer) — see `docs/sdk.md`.

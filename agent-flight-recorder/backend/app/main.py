@@ -7,10 +7,11 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.api import admin, events, read, system
+from app.api import admin, chat, events, read, registry, system
 from app.config import get_settings
 from app.db import SessionLocal, get_engine
 from app.errors import ApiError, install_error_handlers
@@ -76,9 +77,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     s = get_settings()
     configure_logging(s.log_level)
-    app = FastAPI(title="AI Agent Flight Recorder", version="0.1.0", lifespan=lifespan,
+    app = FastAPI(title="Crown Counsel", version="0.2.0", lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
     install_error_handlers(app)
+    origins = [o.strip() for o in s.cors_origins.split(",") if o.strip()]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "Accept"],
+            max_age=600,
+        )
 
     @app.middleware("http")
     async def headers(request: Request, call_next) -> Response:
@@ -96,6 +106,8 @@ def create_app() -> FastAPI:
     app.include_router(events.router)
     app.include_router(read.router)
     app.include_router(admin.router)
+    app.include_router(registry.router)
+    app.include_router(chat.router)
 
     if s.frontend_dist:
         dist = Path(s.frontend_dist).resolve()

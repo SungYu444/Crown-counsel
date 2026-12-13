@@ -58,6 +58,9 @@ class Settings(BaseSettings):
 
     # Static frontend (optional; built Vite output)
     frontend_dist: str | None = None
+    # Comma-separated browser origins allowed to call the API.
+    # Leave empty when the dashboard and API share one origin.
+    cors_origins: str = ""
 
     @field_validator("database_url")
     @classmethod

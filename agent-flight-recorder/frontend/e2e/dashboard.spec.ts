@@ -13,7 +13,7 @@ async function login(page: Page) {
   await page.goto("/");
   await page.getByLabel("API key").fill(READ_KEY);
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Agent Floor" })).toBeVisible();
 }
 
 async function shot(page: Page, name: string) {
@@ -37,6 +37,8 @@ test("key gate rejects an invalid key", async ({ page }) => {
 test("overview shows run counts, pending approval and live connection", async ({ page }) => {
   await login(page);
   await expect(page.getByTestId("live-status")).toContainText("live");
+  await page.goto("/overview");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("Pending approvals (informational)")).toBeVisible();
   await expect(page.getByText("deploy demo-service v2 to production").first()).toBeVisible();
   await expect(page.getByText(/Estimate, not a bill/)).toBeVisible();

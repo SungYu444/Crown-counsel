@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
@@ -32,8 +33,12 @@ def _database_url() -> str:
     out = srv.psql("SELECT 1 FROM pg_database WHERE datname='afr_test';")
     if "1 row" not in out:
         srv.psql("CREATE DATABASE afr_test;")
-    return srv.get_uri().rsplit("/", 1)[0].replace("postgresql://", "postgresql+psycopg://") \
-        + "/afr_test"
+    # Swap the database name without splitting on '/' inside a Unix-socket host path.
+    parts = urlsplit(srv.get_uri())
+    uri = urlunsplit(parts._replace(path="/afr_test"))
+    if uri.startswith("postgresql://"):
+        uri = "postgresql+psycopg://" + uri[len("postgresql://"):]
+    return uri
 
 
 os.environ["AFR_DATABASE_URL"] = _database_url()
@@ -69,7 +74,8 @@ def db(migrated):
     from app.db import SessionLocal
     s = SessionLocal()
     s.execute(text("TRUNCATE events, runs, detections, suppressions, pricing, api_keys, "
-                   "audit_log RESTART IDENTITY"))
+                   "audit_log, registered_agents, chat_threads, chat_messages "
+                   "RESTART IDENTITY"))
     s.commit()
     pricing_cache.invalidate()
     yield s
@@ -91,7 +97,8 @@ def keys(db) -> dict[str, str]:
     return {
         "write": create_api_key(db, "w", ["write"]),
         "read": create_api_key(db, "r", ["read"]),
-        "admin": create_api_key(db, "a", ["admin", "read"]),
+        "admin": create_api_key(db, "a", ["admin", "read", "chat"]),
+        "chat": create_api_key(db, "c", ["chat", "read"]),
     }
 
 

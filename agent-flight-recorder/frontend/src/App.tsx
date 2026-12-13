@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { apiGet, ApiError, clearKey, getKey, setKey } from "./lib/api";
 import { useLiveUpdates } from "./lib/sse";
 import { usePrefs } from "./lib/prefs";
+import { FloorPage } from "./pages/Floor";
 import { OverviewPage } from "./pages/Overview";
 import { AgentsPage, AgentDetailPage } from "./pages/Agents";
 import { SessionsPage } from "./pages/Sessions";
@@ -15,9 +16,14 @@ import { CostsPage } from "./pages/Costs";
 import { ApprovalsPage } from "./pages/Approvals";
 import { SearchPage, EventPage } from "./pages/Search";
 import { SettingsPage } from "./pages/Settings";
+import { InboxPage } from "./pages/Inbox";
+import { RegistryPage } from "./pages/Registry";
 
 const NAV: Array<[string, string]> = [
-  ["/", "Overview"],
+  ["/", "Floor"],
+  ["/inbox", "Inbox"],
+  ["/registry", "Registry"],
+  ["/overview", "Ops overview"],
   ["/agents", "Agents"],
   ["/sessions", "Sessions"],
   ["/runs", "Runs"],
@@ -56,11 +62,14 @@ export function KeyGate({ onReady }: { onReady: () => void }) {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="card w-full max-w-md space-y-3">
-        <h1 className="text-lg font-semibold">AI Agent Flight Recorder</h1>
+        <h1 className="text-lg font-semibold">Crown Counsel</h1>
         <p className="text-sm text-slate-600">
-          Enter an API key with the <code>read</code> scope. Create one with
-          <code className="mx-1 rounded bg-slate-100 px-1">afr-admin create-key --name dashboard --scopes read</code>.
-          The key is kept in this tab's session storage only.
+          Enter an API key with <code>read</code> (and <code>chat</code> to message agents,
+          <code className="ml-1">admin</code> to manage the registry). Create one with
+          <code className="mx-1 rounded bg-slate-100 px-1">
+            afr-admin create-key --name dashboard --scopes read,chat,admin
+          </code>.
+          The key is kept in this tab&apos;s session storage only.
         </p>
         <label className="block text-sm font-medium" htmlFor="api-key">API key</label>
         <input
@@ -95,10 +104,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className="min-h-screen md:flex">
-      <aside className="bg-slate-900 text-slate-100 md:min-h-screen md:w-56 md:shrink-0">
+      <aside className="bg-[#1a2e28] text-slate-100 md:min-h-screen md:w-56 md:shrink-0">
         <div className="flex items-center justify-between px-4 py-3">
           <div>
-            <div className="text-sm font-bold">Flight Recorder</div>
+            <div className="text-sm font-bold tracking-wide">Crown Counsel</div>
+            <div className="text-[10px] uppercase tracking-wider text-teal-200/80">Agent HQ</div>
             <LiveIndicator status={live} />
           </div>
           <button className="rounded px-2 py-1 text-sm ring-1 ring-slate-600 md:hidden" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-label="Toggle navigation">
@@ -113,12 +123,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               end={to === "/"}
               onClick={() => setMenuOpen(false)}
               className={({ isActive }) =>
-                `block rounded px-3 py-1.5 text-sm ${isActive ? "bg-slate-700 font-medium text-white" : "text-slate-300 hover:bg-slate-800"}`}
+                `block rounded px-3 py-1.5 text-sm ${isActive ? "bg-teal-900/60 font-medium text-white" : "text-slate-300 hover:bg-teal-950/50"}`}
             >
               {label}
             </NavLink>
           ))}
-          <div className="mt-4 border-t border-slate-700 px-3 pt-3 text-xs text-slate-300">
+          <div className="mt-4 border-t border-teal-900 px-3 pt-3 text-xs text-slate-300">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={includeDemo} onChange={(e) => setIncludeDemo(e.target.checked)} />
               Include demo data
@@ -129,7 +139,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-6">
         <Routes>
-          <Route path="/" element={<OverviewPage />} />
+          <Route path="/" element={<FloorPage />} />
+          <Route path="/inbox" element={<InboxPage />} />
+          <Route path="/registry" element={<RegistryPage />} />
+          <Route path="/overview" element={<OverviewPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/agents/:agentId" element={<AgentDetailPage />} />
           <Route path="/sessions" element={<SessionsPage />} />

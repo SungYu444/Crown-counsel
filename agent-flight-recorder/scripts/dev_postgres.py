@@ -12,6 +12,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA = ROOT / ".data" / "pg"
@@ -26,8 +27,11 @@ def start(data_dir: Path) -> str:
     out = srv.psql("SELECT 1 FROM pg_database WHERE datname='flight_recorder';")
     if "1 row" not in out:
         srv.psql("CREATE DATABASE flight_recorder;")
-    base = uri.rsplit("/", 1)[0]
-    return base.replace("postgresql://", "postgresql+psycopg://") + "/flight_recorder"
+    parts = urlsplit(uri)
+    url = urlunsplit(parts._replace(path="/flight_recorder"))
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
 
 
 def main() -> int:

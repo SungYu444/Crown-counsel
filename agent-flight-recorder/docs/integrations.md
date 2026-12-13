@@ -11,7 +11,7 @@ compatibility is claimed without tests.
 | Push API for any language (HTTP + JSON) | **Implemented, tested** | `backend/tests/test_api.py` |
 | OpenTelemetry trace context (`traceparent` propagation) | Implemented in SDK, IDs compatible | Ids use W3C sizes (32-hex trace, 16-hex span). No OTLP exporter or receiver yet. |
 | LangGraph | **Not implemented** | Design notes below |
-| Hermes | **Not implemented** | Not installed on the development machine; nothing was inspected |
+| Hermes | **Bridge shipped** | [`connectors/hermes_bridge.py`](../connectors/hermes_bridge.py) polls chat + optional local Hermes HTTP; register via `/api/registry` with `runtime: hermes`. Inspect your Hermes hooks and set `HERMES_CHAT_URL`. |
 | AutoGen, CrewAI | **Not implemented** | |
 | MCP-based workflows | **Not implemented** | Design notes below |
 
@@ -70,16 +70,18 @@ LangGraph version's documentation and tested before release.
 
 ### Hermes
 
-Hermes is not installed on the development machine, so its version, hooks, and
-log format could not be inspected. Following the project rules, no integration
-is claimed. The plan is:
+Crown Counsel ships a **VPS bridge** that does not patch Hermes internals:
 
-1. Inspect the installed version and its documented hooks or structured logs,
-   read-only.
-2. If hooks exist, write an SDK-based adapter. If only logs exist, convert them
-   to the JSONL format above and use `flight-recorder-import`.
-3. Do not touch running research workflows, sandbox networking, credentials,
-   or approval gates.
+1. Register the agent: `runtime: hermes` via `/api/registry/agents`.
+2. Run [`connectors/hermes_bridge.py`](../connectors/hermes_bridge.py) with
+   `AFR_ENDPOINT`, `AFR_API_KEY` (write), `AFR_AGENT_ID`.
+3. Set `HERMES_CHAT_URL` to a local Hermes chat/webhook if available; otherwise
+   the bridge returns stub replies so you can verify HQ ↔ agent wiring.
+4. For telemetry, wrap Hermes tool/model calls with the Flight Recorder SDK, or
+   emit heartbeats from the bridge (included). JSONL import remains available.
+
+Do not patch Hermes internals or weaken its approval gates. See
+[crown-counsel.md](crown-counsel.md).
 
 ### MCP-based workflows
 

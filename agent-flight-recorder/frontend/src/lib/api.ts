@@ -3,6 +3,13 @@
 
 const KEY_STORAGE = "afr.apiKey";
 
+/** Empty when the page and API share an origin. Set VITE_API_ORIGIN only when they do not. */
+export const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN ?? "").replace(/\/$/, "");
+
+export function apiUrl(path: string): string {
+  return `${API_ORIGIN}/api${path}`;
+}
+
 export function getKey(): string | null {
   return sessionStorage.getItem(KEY_STORAGE);
 }
@@ -61,15 +68,19 @@ async function handle<T>(resp: Response): Promise<T> {
 }
 
 export async function apiGet<T>(path: string, params?: Params, signal?: AbortSignal): Promise<T> {
-  const resp = await fetch(`/api${path}${buildQuery(params)}`, {
+  const resp = await fetch(`${apiUrl(path)}${buildQuery(params)}`, {
     headers: { Accept: "application/json", ...authHeaders() },
     signal,
   });
   return handle<T>(resp);
 }
 
-export async function apiSend<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
-  const resp = await fetch(`/api${path}`, {
+export async function apiSend<T>(
+  method: "POST" | "DELETE" | "PATCH" | "PUT",
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const resp = await fetch(apiUrl(path), {
     method,
     headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
     body: body === undefined ? undefined : JSON.stringify(body),

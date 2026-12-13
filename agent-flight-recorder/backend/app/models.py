@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Float,
+    ForeignKey,
     Identity,
     Index,
     Integer,
@@ -116,11 +117,86 @@ class Run(Base):
     unpriced_model_calls: Mapped[int] = mapped_column(Integer, default=0)
     last_producer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Orchestration links (copied from event metadata when present)
+    parent_agent_id: Mapped[str | None] = mapped_column(String(200))
+    parent_run_id: Mapped[str | None] = mapped_column(String(200))
+    orchestration_id: Mapped[str | None] = mapped_column(String(200))
+    role: Mapped[str | None] = mapped_column(String(32))
 
     __table_args__ = (
         Index("ix_runs_agent_last", "agent_id", "last_event_at"),
         Index("ix_runs_session", "session_id"),
         Index("ix_runs_last", "last_event_at"),
+        Index("ix_runs_orchestration", "orchestration_id",
+              postgresql_where="orchestration_id IS NOT NULL"),
+        Index("ix_runs_parent_run", "parent_run_id",
+              postgresql_where="parent_run_id IS NOT NULL"),
+    )
+
+
+class RegisteredAgent(Base):
+    """First-class agent registry for Crown Counsel HQ (not only 'seen in events')."""
+    __tablename__ = "registered_agents"
+
+    agent_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(200))
+    runtime: Mapped[str] = mapped_column(String(32), default="custom")  # hermes|vps|cursor|custom
+    role: Mapped[str] = mapped_column(String(32), default="solo")  # solo|supervisor|worker
+    parent_agent_id: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(32), default="offline")  # offline|online|error
+    connector_config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    description: Mapped[str | None] = mapped_column(Text)
+    avatar_hue: Mapped[int] = mapped_column(Integer, default=200)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_registered_agents_parent", "parent_agent_id",
+              postgresql_where="parent_agent_id IS NOT NULL"),
+        Index("ix_registered_agents_runtime", "runtime"),
+    )
+
+
+class ChatThread(Base):
+    __tablename__ = "chat_threads"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_id: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                onupdate=func.now())
+    last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_chat_threads_agent", "agent_id", "updated_at"),
+    )
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    thread_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    agent_id: Mapped[str] = mapped_column(String(200))
+    direction: Mapped[str] = mapped_column(String(16))  # inbound|outbound|system
+    role: Mapped[str] = mapped_column(String(32))  # user|agent|system
+    content: Mapped[str] = mapped_column(Text)
+    message_type: Mapped[str] = mapped_column(String(32), default="chat")  # chat|assign|cancel|escalate
+    delivery_status: Mapped[str] = mapped_column(String(32), default="pending")
+    # pending|delivered|failed|acked — outbound to agents; inbound is typically delivered
+    error: Mapped[str | None] = mapped_column(Text)
+    metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_chat_messages_thread_time", "thread_id", "created_at"),
+        Index("ix_chat_messages_agent_pending", "agent_id", "delivery_status",
+              postgresql_where="delivery_status = 'pending'"),
     )
 
 
@@ -185,6 +261,11 @@ class ApiKey(Base):
     prefix: Mapped[str] = mapped_column(String(16))
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     scopes: Mapped[list[str]] = mapped_column(ARRAY(String(16)))
+    # Write keys used for inbox poll/reply must name the one registered agent they may act as.
+    # Null means the key is not an agent identity (telemetry ingestion, dashboard keys).
+    agent_id: Mapped[str | None] = mapped_column(
+        String(200), ForeignKey("registered_agents.agent_id", ondelete="SET NULL"),
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -200,4 +281,7 @@ class AuditLog(Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
 
 
-__all__ = ["Base", "Event", "Run", "Detection", "Suppression", "Pricing", "ApiKey", "AuditLog"]
+__all__ = [
+    "Base", "Event", "Run", "Detection", "Suppression", "Pricing", "ApiKey", "AuditLog",
+    "RegisteredAgent", "ChatThread", "ChatMessage",
+]

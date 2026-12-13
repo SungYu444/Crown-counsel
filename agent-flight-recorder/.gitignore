@@ -1,3 +1,19 @@
+# Each deployment keeps its own secrets and data. The repo ships the program
+# and .env.example only. Never commit a real password, API key, or database.
+
+# Secrets and per-operator config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials.json
+
+# Local data (embedded PostgreSQL, load-test output, connector queues)
+.data/
+.cursor-counsel-queue.jsonl
+
 # Python
 __pycache__/
 *.py[cod]
@@ -7,16 +23,15 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 build/
+*.tsbuildinfo
 
-# Local data (embedded PostgreSQL, load-test output)
-.data/
-
-# Secrets
-.env
-*.key
-
-# Frontend
+# Frontend build output (a production build can point at one host)
 node_modules/
 frontend/dist/
+frontend/.vite/
 frontend/test-results/
 frontend/playwright-report/
+
+# OS and editor
+.DS_Store
+.idea/
