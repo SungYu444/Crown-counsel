@@ -183,12 +183,12 @@ export function RegistryPage() {
             />
           </label>
           <label className="text-sm">
-            Webhook URL (Hermes / Cursor bridge)
+            Webhook URL (optional)
             <input
               className="input mt-1 w-full"
               value={form.webhook_url}
               onChange={(e) => setForm({ ...form, webhook_url: e.target.value })}
-              placeholder="https://… or leave empty to poll"
+              placeholder="Leave blank. Hermes polls for messages."
             />
           </label>
           <label className="text-sm md:col-span-2">
@@ -200,6 +200,9 @@ export function RegistryPage() {
             />
           </label>
           {error && <div className="md:col-span-2 text-sm text-rose-700" role="alert">{error}</div>}
+          <p className="md:col-span-2 text-xs text-slate-500">
+            Hermes does not need a webhook. Leave that box empty, then run the bridge on the VPS. It will poll Crown Counsel and post replies back.
+          </p>
           <div className="md:col-span-2">
             <button className="btn-primary" type="submit" disabled={create.isPending}>
               {create.isPending ? "Saving…" : "Register"}

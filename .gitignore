@@ -1,0 +1,2 @@
+# OS junk at the repo root. Application ignores live in agent-flight-recorder/.gitignore.
+.DS_Store

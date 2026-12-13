@@ -18,13 +18,66 @@ Ops pages (runs, errors, costs, replay) remain under **Ops overview** and the
 rest of the nav. Telemetry is still event-sourced and redacted by default; chat
 bodies live in `chat_messages`, not in unredacted event payloads.
 
+## Your own setup
+
+Someone else can clone this repo and run it against their own agents, domain,
+and database. The repository is the program. A deployment is whatever that
+person creates locally and does not commit.
+
+Copy [`../.env.example`](../.env.example) to `.env` and set a database password.
+Create keys after migrate, in that database:
+
+```bash
+afr-admin create-key --name dashboard --scopes read,chat,admin
+afr-admin create-key --name agents    --scopes write
+```
+
+| Keep out of git | Why |
+|-----------------|-----|
+| `.env` | Database password and any host-specific settings |
+| API keys | Printed once. Only a hash is stored, in that person's database |
+| `.data/` | Local Postgres, including their agents and chat |
+| `frontend/dist/` | A production build can be pointed at one hostname |
+| `.cursor-counsel-queue.jsonl` | Local Cursor connector queue |
+
+[`.gitignore`](../.gitignore) already excludes those. `.env.example` is the file
+that belongs in git.
+
+Serve the page and the API from the same origin (the API process, or a TLS
+reverse proxy in front of it). Leave `AFR_CORS_ORIGINS` empty in that case.
+Set it only when a browser on a different site must call the API.
+
+## Authentication
+
+The browser API key is the login. It does not need to be replaced for other
+people to run their own copy.
+
+Each deployment has its own keys. The dashboard key is a password for the
+person operating that copy. They paste it into the page. The browser keeps it
+in `sessionStorage` for that tab only. The agents key is a different secret,
+with only the `write` scope, and it stays on the machines that run agents.
+It is never pasted into the browser.
+
+That split is what makes the source safe to share:
+
+* Cloning the repo does not open anyone's Floor, Inbox, or agents.
+* A dashboard key from one deployment is useless against another deployment.
+* A public hostname is fine. The page still asks for the key. `/health` and
+  `/ready` stay open and return no data.
+
+User accounts are the wrong next step while one person runs one deployment.
+Add them only when several people must share one server and be revoked
+independently. Until then, revoke a leaked dashboard key with
+`afr-admin revoke-key` and create a new one. Everyone who held the old key
+loses access together, which matches a single operator.
+
 ## API key scopes
 
 | Scope | Use |
 |-------|-----|
 | `read` | Dashboard, Floor, Inbox read |
 | `chat` | Send messages from HQ (`admin` also allowed) |
-| `write` | Agents: events, poll pending, post replies |
+| `write` | Agents: events, poll pending, post replies. Not for the browser |
 | `admin` | Register/update agents, pricing, etc. |
 
 ```bash

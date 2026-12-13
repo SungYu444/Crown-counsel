@@ -126,9 +126,8 @@ Single uvicorn worker and local PostgreSQL on a Windows dev laptop:
 * **Docker / docker-compose are untested** (Docker is not available on the
   build machine). The GitHub Actions workflow **has run and passes** (backend
   pytest against a Postgres service; frontend build + Vitest on Node 24).
-* **`.env.example` was not created.** Writing it is blocked by the
-  organization's content-exclusion policy. All settings are documented in
-  docs/api.md (configuration reference) instead.
+* **`.env.example` lists placeholders only.** Real passwords and API keys stay
+  in `.env` and in the operator's database. See docs/crown-counsel.md.
 * No framework adapters exist: LangGraph, AutoGen, CrewAI, MCP, and Hermes are
   all missing. Hermes is not installed here and was not inspected.
 * RAG / natural-language investigation is not implemented.

@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { authHeaders } from "./api";
+import { apiUrl, authHeaders } from "./api";
 
 export type LiveStatus = "connecting" | "live" | "offline";
 
@@ -58,7 +58,7 @@ export function useLiveUpdates(client: QueryClient, enabled: boolean, debounceMs
       while (!stopped) {
         setStatus("connecting");
         try {
-          const resp = await fetch("/api/stream", { headers: authHeaders(), signal: ctrl.signal });
+          const resp = await fetch(apiUrl("/stream"), { headers: authHeaders(), signal: ctrl.signal });
           if (!resp.ok || !resp.body) throw new Error(`stream ${resp.status}`);
           setStatus("live");
           attempt = 0;

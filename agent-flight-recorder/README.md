@@ -78,9 +78,10 @@ $env:AFR_DATABASE_URL = (.venv\Scripts\python.exe scripts\dev_postgres.py)
 cd backend
 ..\.venv\Scripts\alembic.exe upgrade head
 
-# 3. API keys (printed once, store them safely; only hashes are kept)
+# 3. API keys (printed once; only hashes are kept). One pair per deployment.
+#    Dashboard key goes in the browser. Agents key stays on agent machines.
 ..\.venv\Scripts\afr-admin.exe create-key --name agents    --scopes write
-..\.venv\Scripts\afr-admin.exe create-key --name dashboard --scopes read,admin
+..\.venv\Scripts\afr-admin.exe create-key --name dashboard --scopes read,chat,admin
 
 # 4. Dashboard build
 cd ..\frontend
@@ -93,9 +94,13 @@ $env:AFR_FRONTEND_DIST = (Resolve-Path ..\frontend\dist).Path
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open <http://127.0.0.1:8000> and paste the **read** key. The key is kept in
+Open <http://127.0.0.1:8000> and paste the **dashboard** key. The key is kept in
 `sessionStorage` and cleared when the tab closes. Health checks:
 `GET /health` (process) and `GET /ready` (database plus migrations).
+
+To run your own copy on another machine, copy `.env.example` to `.env` and
+create new keys there. Do not reuse someone else's `.env`, database, or keys.
+Details: [docs/crown-counsel.md](docs/crown-counsel.md).
 
 On Linux or macOS, use `.venv/bin/...` and `npm`. For frontend development,
 `npm run dev` serves on `127.0.0.1:5173` and proxies `/api` to the backend.
@@ -201,9 +206,11 @@ reported as "stuck". There is no automatic remediation.
   headers, prompts, model responses, tool arguments and results (opt-in only),
   file contents, and serialized agent state.
 * Redaction fails closed and runs **in the SDK and again on the server**.
-* API keys are stored hashed. Scopes are separated: write for agents, read for
-  the dashboard, admin for pricing, suppressions, and audit. Requests are
-  rate-limited and size-limited. Admin changes are audit-logged.
+* API keys are stored hashed. Each deployment creates its own. Scopes are
+  separated: `write` for agents, `read` and `chat` for the dashboard, `admin`
+  for the registry, pricing, suppressions, and audit. The `write` key is not
+  pasted into the browser. Requests are rate-limited and size-limited. Admin
+  changes are audit-logged.
 * The server binds to localhost by default. A strict CSP is set; the UI renders
   all recorded content as inert text. Event payloads are never executed, and
   nothing is sent to external AI services.

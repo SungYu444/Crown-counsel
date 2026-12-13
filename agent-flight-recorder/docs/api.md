@@ -11,18 +11,21 @@ are created with the CLI and stored only as SHA-256 hashes.
 
 ```powershell
 cd backend
-afr-admin create-key --name my-agent --scopes write        # for agents (ingestion only)
-afr-admin create-key --name dashboard --scopes read         # for the dashboard
-afr-admin create-key --name ops --scopes read,admin         # pricing, suppressions, audit
+afr-admin create-key --name agents    --scopes write                 # agent hosts only
+afr-admin create-key --name dashboard --scopes read,chat,admin       # the browser
 afr-admin list-keys
 afr-admin revoke-key <id>
 ```
 
+Create these in each deployment's own database. Do not commit the secrets.
+See [crown-counsel.md](crown-counsel.md).
+
 | Scope | Allows |
 |-------|--------|
-| `write` | `POST /api/events`, `POST /api/events/batch` only. It cannot read anything back. |
+| `write` | `POST /api/events`, `POST /api/events/batch`, `GET /api/chat/agent/pending`, `POST /api/chat/agent/reply`. It cannot read the dashboard. |
 | `read` | All `GET /api/*`, `GET /api/stream`, and `POST /api/runs/{id}/analyze` (re-runs read-only analysis). |
-| `admin` | `/api/admin/*`. Every admin change is written to the audit log. |
+| `chat` | `POST /api/chat/send`. `admin` may also send. |
+| `admin` | `/api/admin/*` and the agent registry. Every admin change is written to the audit log. |
 
 `/health` and `/ready` need no authentication and reveal no data.
 
@@ -138,6 +141,7 @@ at startup, and the server refuses to start on invalid values.
 | `AFR_ENVIRONMENT` | `development` | `development`, `test`, or `production` |
 | `AFR_LOG_LEVEL` | `INFO` | |
 | `AFR_FRONTEND_DIST` | unset | Path to the built dashboard (`frontend/dist`). When set, the API serves it. |
+| `AFR_CORS_ORIGINS` | empty | Comma-separated browser origins. Leave empty when the page and API share one origin. |
 | `AFR_MAX_REQUEST_BYTES` | `1048576` | Request body limit |
 | `AFR_MAX_BATCH_EVENTS` | `500` | |
 | `AFR_MAX_METADATA_BYTES` | `16384` | Per-event metadata limit |
