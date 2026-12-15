@@ -70,8 +70,8 @@ _VALUE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 # value even when they contain a colon. An ``=`` value keeps spaces and embedded
 # ``=`` signs, and stops at ``&`` or at ``;`` / ``,`` only when the next name is
 # another assignment. Dots are part of the name so ``api.key`` matches a dict key.
-_ASSIGNMENT = re.compile(
-    r"(?i)\b([A-Za-z0-9]+(?:[_.-][A-Za-z0-9]+)*)"
+_ASSIGNMENT_BODY = (
+    r"([A-Za-z0-9]+(?:[_.-][A-Za-z0-9]+)*)"
     r"(?:"
     # query-style: spaces and '=' stay in the secret; '&' or a later assignment ends it
     r"[^\S\r\n]*=[^\S\r\n]*(?:[^&\r\n;,]|[;,](?![A-Za-z0-9_.-]+[^\S\r\n]*[=:]))+"
@@ -88,6 +88,13 @@ _ASSIGNMENT = re.compile(
     r"[^\S\r\n]*:\r?\n[^\S\r\n]*(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]+"
     r"(?:\r?\n[^\S\r\n]+\S[^\r\n]*)*"
     r")"
+)
+_ASSIGNMENT = re.compile(r"(?i)\b" + _ASSIGNMENT_BODY)
+# Used when a token count is glued to the next name (``120password=``), so there
+# is no word boundary for the normal search.
+_ASSIGNMENT_GLUED = re.compile(r"(?i)" + _ASSIGNMENT_BODY)
+_NEXT_ASSIGNMENT = re.compile(
+    r"[A-Za-z0-9]+(?:[_.-][A-Za-z0-9]+)*[^\S\r\n]*[=:]"
 )
 
 
@@ -114,8 +121,10 @@ def _redact_assignments(text: str) -> str:
     """Mask ``name=value`` and ``name: value`` when ``name`` is a secret key."""
     out: list[str] = []
     pos = 0
+    glued = False
     while True:
-        match = _ASSIGNMENT.search(text, pos)
+        match = _ASSIGNMENT_GLUED.match(text, pos) if glued else _ASSIGNMENT.search(text, pos)
+        glued = False
         if match is None:
             out.append(text[pos:])
             break
@@ -135,12 +144,21 @@ def _redact_assignments(text: str) -> str:
             continue
         prefix = _token_count_prefix(name, rest)
         if prefix is not None:
-            # Keep ``input_tokens=120`` and resume so later text on the line is scanned.
+            # Keep only the counter. A free-text tail is dropped. A following
+            # assignment is scanned, including one glued to the digits.
             cut = match.start() + (len(match.group(0)) - len(rest)) + len(prefix)
             if cut <= pos:
                 cut = match.end()
             out.append(text[pos:cut])
-            pos = cut
+            tail = rest[len(prefix):]
+            stripped = tail.lstrip(" \t")
+            if _NEXT_ASSIGNMENT.match(stripped):
+                skipped = len(tail) - len(stripped)
+                out.append(text[cut:cut + skipped])
+                pos = cut + skipped
+                glued = skipped == 0
+            else:
+                pos = match.end()
             continue
         out.append(text[pos:match.start()])
         out.append(f"{name}={REDACTED}")
