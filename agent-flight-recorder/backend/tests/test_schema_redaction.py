@@ -117,8 +117,23 @@ def test_redaction_pass_alias_and_compound_query_secrets():
     # An empty assignment must not swallow the next header name.
     block = "access_token:\nAuthorization: leftover-secret\nAccept: application/json"
     text = redact_text(block)
-    assert "Authorization:" in text and "leftover-secret" in text
+    assert "leftover-secret" not in text and "Accept: application/json" in text
     # A YAML value on the following line is still a secret.
     yaml = redact_text("password:\n  yaml-secret-9f3a\nclient_secret:\nmy other secret")
     assert "yaml-secret-9f3a" not in yaml and "my other secret" not in yaml
     assert "password=" + REDACTED in yaml and "client_secret=" + REDACTED in yaml
+    block = redact_text("password: |\n  block-secret-line\n  second-secret\nregion: iad")
+    assert "block-secret-line" not in block and "second-secret" not in block
+    assert "region: iad" in block
+    folded = redact_text("client_secret: >\n  folded-secret")
+    assert "folded-secret" not in folded
+    url = redact_text(
+        "https://hooks.example/in?private_key=pk-secret&session_key=session-key-secret"
+        "&cookie=ck-secret&jwt=jj-secret&passphrase=pp-secret&credential=cr-secret"
+        "&authorization=az-secret&access_key=ak-secret&auth=au-secret&bearer=br-secret"
+        "&signature=sg-secret&client_id=public&region=iad&input_tokens=120"
+    )
+    for secret in ("pk-secret", "session-key-secret", "ck-secret", "jj-secret", "pp-secret",
+                   "cr-secret", "az-secret", "ak-secret", "au-secret", "br-secret", "sg-secret"):
+        assert secret not in url, secret
+    assert "client_id=public" in url and "region=iad" in url and "input_tokens=120" in url

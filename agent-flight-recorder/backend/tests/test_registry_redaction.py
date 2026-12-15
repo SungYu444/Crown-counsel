@@ -46,6 +46,8 @@ _SECRETS = {
     "folded_tail": "tail secret 9f3a",
     "after_empty": "afterempty-PLAINTEXT-9f3a",
     "yaml_block": "yamlblock-PLAINTEXT-9f3a",
+    "block_scalar": "blockscalar-PLAINTEXT-9f3a",
+    "query_private": "qprivate-PLAINTEXT-9f3a",
     "basic": "basic-PLAINTEXT-9f3a",
     "nested_line": "nestline-PLAINTEXT-9f3a",
     "camel_header": "camelhdr-PLAINTEXT-9f3a",
@@ -157,6 +159,11 @@ def _config() -> dict:
             "Accept: application/json"
         ),
         "setup_note": "password:\n  " + _SECRETS["yaml_block"] + "\nregion: iad",
+        "block_note": "password: |\n  " + _SECRETS["block_scalar"] + "\nregion: iad",
+        "signing_url": (
+            "https://hooks.example/sign?private_key=" + _SECRETS["query_private"]
+            + "&client_id=public-client"
+        ),
         "camel_pair": {
             "headerName": "Authorization",
             "headerValue": _SECRETS["camel_header"],
@@ -226,7 +233,7 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
     assert public["extra_headers"][0]["name"] == "Authorization"
     assert public["extra_headers"][0]["value"] == REDACTED
     assert public["extra_headers"][1] == {"name": "Accept", "value": "text/plain"}
-    assert public["extra_headers"][2] == f"Authorization: {REDACTED}"
+    assert public["extra_headers"][2] == f"Authorization={REDACTED}"
     assert public["extra_headers"][3] == "Accept: application/json"
     assert public["wrapped"]["accounts"][0]["host"] == "backup.example"
     assert public["wrapped"]["accounts"][0]["value"] == REDACTED
@@ -244,34 +251,29 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
     assert public["pairs"][1] == ["Accept", "application/json"]
     assert public["pairs"][2] == ["input_tokens", 128]
     assert public["pairs"][3] == ["region", "iad"]
-    assert public["notes"]["line"] == f"Authorization: {REDACTED}"
+    assert public["notes"]["line"] == f"Authorization={REDACTED}"
     assert public["notes"]["ok"] == "Accept: application/json"
-    assert public["raw_headers"] == f"Authorization: {REDACTED}"
-    assert public["nested_lines"] == [[f"Authorization: {REDACTED}"]]
+    assert public["raw_headers"] == f"Authorization={REDACTED}"
+    assert public["nested_lines"] == [[f"Authorization={REDACTED}"]]
     assert public["header_block"] == (
         "Accept: application/json\n"
-        f"Authorization: {REDACTED}\n"
+        f"Authorization={REDACTED}\n"
         "X-Request-Id: keep-me"
     )
-    assert public["folded_header"] == (
-        f"Authorization: {REDACTED}\n"
-        f" {REDACTED}\n"
-        "Accept: application/json"
-    )
-    assert public["folded_preredacted"] == (
-        f"Authorization: {REDACTED}\n"
-        f" {REDACTED}\n"
-        "Accept: application/json"
-    )
+    assert public["folded_header"] == f"Authorization={REDACTED}\nAccept: application/json"
+    assert public["folded_preredacted"] == f"Authorization={REDACTED}\nAccept: application/json"
     assert "eyJhbGciOiJIUzI1NiJ9" not in public["folded_preredacted"]
     assert public["empty_then_header"] == (
         f"access_token:{REDACTED}\n"
-        f"Authorization: {REDACTED}\n"
+        f"Authorization={REDACTED}\n"
         f"pass:{REDACTED}\n"
         f"X-Api-Key={REDACTED}\n"
         "Accept: application/json"
     )
     assert public["setup_note"] == f"password={REDACTED}\nregion: iad"
+    assert public["block_note"] == f"password={REDACTED}region: iad"
+    assert f"private_key={REDACTED}" in public["signing_url"]
+    assert "client_id=public-client" in public["signing_url"]
     assert public["camel_pair"]["headerName"] == "Authorization"
     assert public["camel_pair"]["headerValue"] == REDACTED
     assert public["camel_pair"]["region"] == "us"

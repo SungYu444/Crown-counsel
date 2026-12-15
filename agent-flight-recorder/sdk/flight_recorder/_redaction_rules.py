@@ -61,21 +61,63 @@ _VALUE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"), REDACTED),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), REDACTED),
     (re.compile(r"\bafr_[A-Za-z0-9_-]{20,}\b"), REDACTED),
-    # Prefixes such as access_, refresh_, and client_ are part of the name. A bare
-    # ``\btoken`` misses them because ``_`` is a word character. Longer aliases come
-    # first so ``password`` is not consumed as ``pass``. A value may sit on the next
-    # line (YAML), but not when that line is another ``Name:`` header — ``\s`` would
-    # swallow the header name and leave its secret behind.
-    (re.compile(r"(?i)\b((?:[A-Za-z0-9]+[_-])*(?:password|passwd|pwd|pass|secret|token|api[_-]?key))"
-                r"[^\S\r\n]*[=:]"
-                r"(?:[^\S\r\n]*[^\s,;&\"']+"
-                r"|\r?\n[^\S\r\n]*(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]+)"),
-     r"\1=" + REDACTED),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s:/@]+:[^\s@/]+@"), r"\1" + REDACTED + "@"),
 ]
 
+# Names use the same sensitivity rules as dict keys (private_key, cookie, jwt, …).
+# A value may be same-line, a YAML ``|``/``>`` block, or the next plain line.
+# The next line is not consumed when it is another ``Name:`` header.
+_ASSIGNMENT = re.compile(
+    r"(?i)\b([A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*)"
+    r"[^\S\r\n]*[=:]"
+    r"(?:"
+    r"[^\S\r\n]*[|>][0-9+-]*[^\S\r\n]*\r?\n(?:[^\S\r\n]+[^\r\n]*\r?\n?)*"
+    r"|"
+    r"[^\S\r\n]*[^\r\n&]+"
+    r"(?:\r?\n[^\S\r\n]+(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]*)*"
+    r"|"
+    r"\r?\n[^\S\r\n]*(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]+"
+    r"(?:\r?\n[^\S\r\n]+(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]*)*"
+    r")"
+)
+
+
+def _redact_assignments(text: str) -> str:
+    """Mask ``name=value`` and ``name: value`` when ``name`` is a secret key.
+
+    A non-secret name does not consume the rest of the match. Otherwise
+    ``https://host?private_key=secret`` would hide ``private_key`` inside the
+    scheme's value and the secret would never be visited.
+    """
+    out: list[str] = []
+    pos = 0
+    while True:
+        match = _ASSIGNMENT.search(text, pos)
+        if match is None:
+            out.append(text[pos:])
+            break
+        name = match.group(1)
+        name_end = match.start(1) + len(name)
+        rest = match.group(0)[len(name):].lstrip(" \t")
+        if rest[:1] in "=:":
+            rest = rest[1:].strip()
+        first_line = rest.splitlines()[0].strip() if rest else ""
+        keep = (
+            not is_sensitive_key(name)
+            or (first_line.isdigit() and is_token_count(name, int(first_line)))
+        )
+        if keep:
+            out.append(text[pos:name_end])
+            pos = name_end
+            continue
+        out.append(text[pos:match.start()])
+        out.append(f"{name}={REDACTED}")
+        pos = match.end()
+    return "".join(out)
+
 
 def redact_text(text: str) -> str:
+    text = _redact_assignments(text)
     for pattern, repl in _VALUE_PATTERNS:
         text = pattern.sub(repl, text)
     return text
