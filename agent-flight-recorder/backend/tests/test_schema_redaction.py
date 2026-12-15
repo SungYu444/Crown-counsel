@@ -160,3 +160,12 @@ def test_redaction_pass_alias_and_compound_query_secrets():
     chain = "&".join(f"field{i}=value{i}" for i in range(40))
     queried = redact_text(f"https://hooks.example/in?{chain}&private_key=hidden-secret&region=iad")
     assert "hidden-secret" not in queried and "value0" in queried and "region=iad" in queried
+    dotted = redact_text(
+        "https://hooks.example/in?api.key=dot-api&private.key=dot-pk"
+        "&access.key=dot-ak&session.key=dot-sk&client.id=public&client.secret=dot-cs"
+    )
+    for secret in ("dot-api", "dot-pk", "dot-ak", "dot-sk", "dot-cs"):
+        assert secret not in dotted, secret
+    assert "client.id=public" in dotted
+    split = redact_text("password=first;api_key=semi-secret,refresh_token=comma-secret")
+    assert "semi-secret" not in split and "comma-secret" not in split and "first" not in split

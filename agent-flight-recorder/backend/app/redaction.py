@@ -67,13 +67,14 @@ _VALUE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 # Names use the same sensitivity rules as dict keys (private_key, cookie, jwt, …).
 # A value may be same-line, a YAML ``|``/``>`` block (including blank lines and an
 # unindented body), or the next plain line. Indented continuations stay with the
-# value even when they contain a colon. The value stops before ``=`` and ``?`` so
-# a later query parameter is its own match and scanning stays linear.
+# value even when they contain a colon. The value stops before ``=``, ``?``,
+# ``;``, and ``,`` so a later assignment is its own match. Dots are part of the
+# name so ``api.key`` is judged the same way as the dict key ``api.key``.
 _ASSIGNMENT = re.compile(
-    r"(?i)\b([A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*)"
+    r"(?i)\b([A-Za-z0-9]+(?:[_.-][A-Za-z0-9]+)*)"
     r"(?:"
     # query-style: the value cannot contain another assignment
-    r"[^\S\r\n]*=[^\S\r\n]*[^\s&=?]+"
+    r"[^\S\r\n]*=[^\S\r\n]*[^\s&=?;,]+"
     r"|"
     # YAML block scalar, including blank lines and one unindented non-header line
     r"[^\S\r\n]*:[^\S\r\n]*[|>][0-9+-]*[^\S\r\n]*\r?\n"
