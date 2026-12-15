@@ -114,3 +114,7 @@ def test_redaction_pass_alias_and_compound_query_secrets():
                            "compass": "north", "passage": "open"})
     assert nested["mysql"] == {"host": "db.example", "user": "app", "pass": REDACTED}
     assert nested["compass"] == "north" and nested["passage"] == "open"
+    # An empty assignment must not swallow the next header name.
+    block = "access_token:\nAuthorization: leftover-secret\nAccept: application/json"
+    text = redact_text(block)
+    assert "Authorization:" in text and "leftover-secret" in text

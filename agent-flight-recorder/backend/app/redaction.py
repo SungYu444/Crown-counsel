@@ -63,9 +63,10 @@ _VALUE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bafr_[A-Za-z0-9_-]{20,}\b"), REDACTED),
     # Prefixes such as access_, refresh_, and client_ are part of the name. A bare
     # ``\btoken`` misses them because ``_`` is a word character. Longer aliases come
-    # first so ``password`` is not consumed as ``pass``.
+    # first so ``password`` is not consumed as ``pass``. Whitespace stays on the
+    # same line: ``\s`` would let an empty value swallow the next header name.
     (re.compile(r"(?i)\b((?:[A-Za-z0-9]+[_-])*(?:password|passwd|pwd|pass|secret|token|api[_-]?key))"
-                r"\s*[=:]\s*[^\s,;&\"']+"),
+                r"[^\S\r\n]*[=:][^\S\r\n]*[^\s,;&\"']+"),
      r"\1=" + REDACTED),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s:/@]+:[^\s@/]+@"), r"\1" + REDACTED + "@"),
 ]
