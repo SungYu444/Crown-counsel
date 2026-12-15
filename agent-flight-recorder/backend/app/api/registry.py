@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,6 +18,7 @@ from app.errors import ApiError
 from app.gateway import VALID_ROLES, VALID_RUNTIMES
 from app.models import AuditLog, RegisteredAgent, Run
 from app.reconstruction import RunStatus
+from app.redaction import REDACTED, _segments, is_sensitive_key, redact_value
 from app.services import run_status, utcnow
 
 router = APIRouter(prefix="/api/registry", tags=["registry"])
@@ -101,6 +103,80 @@ def _activity_state(agent: RegisteredAgent, active_run: Run | None,
     return "idle" if online else "offline"
 
 
+_HEADER_NAME_KEYS = ("name", "key", "header", "header_name")
+_HEADER_VALUE_KEYS = {"value", "val", "header_value"}
+_HEADER_LINE = re.compile(r"^(\s*)([^:]+?)(\s*:\s*)(.*)$", re.S)
+
+
+def _is_header_collection(key: str) -> bool:
+    return any(seg in {"header", "headers"} for seg in _segments(key))
+
+
+def _redact_header_entry(item: dict[str, Any]) -> dict[str, Any]:
+    """Mask values of header entries addressed by name, not by the value's key.
+
+    ``{"name": "Authorization", "value": "..."}`` survives key-based redaction
+    because ``value`` is not itself a credential field.
+    """
+    names = [item[k] for k in _HEADER_NAME_KEYS if isinstance(item.get(k), str)]
+    if not any(is_sensitive_key(name) for name in names):
+        return item
+    return {
+        k: REDACTED if k in _HEADER_VALUE_KEYS or (isinstance(k, str) and is_sensitive_key(k)) else v
+        for k, v in item.items()
+    }
+
+
+def _redact_header_line(item: str) -> str:
+    match = _HEADER_LINE.match(item)
+    if match is None or not is_sensitive_key(match.group(2).strip()):
+        return item
+    return f"{match.group(1)}{match.group(2)}{match.group(3)}{REDACTED}"
+
+
+def _scrub_credential_shapes(value: Any, depth: int = 0) -> Any:
+    """Catch credential shapes that are not stored under a sensitive key.
+
+    Key-based redaction leaves ``{"name": "Authorization", "value": "..."}``
+    and ``"Authorization: ..."`` lines intact. Those show up in header lists
+    and in nested dicts.
+    """
+    if depth > 20:
+        return value
+    if isinstance(value, list):
+        return [_scrub_credential_shapes(item, depth + 1) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out: dict[str, Any] = {}
+    for key, item in value.items():
+        if isinstance(key, str) and _is_header_collection(key) and isinstance(item, list):
+            out[key] = [
+                _redact_header_line(entry) if isinstance(entry, str)
+                else _scrub_credential_shapes(entry, depth + 1)
+                for entry in item
+            ]
+        else:
+            out[key] = _scrub_credential_shapes(item, depth + 1)
+    return _redact_header_entry(out)
+
+
+def _public_connector_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    """Credential-free connector config for every registry HTTP response.
+
+    List, get, floor, create, and patch all serialize through ``agent_to_dict``.
+    No caller needs the stored secrets in that payload: the control gateway
+    reads ``RegisteredAgent.connector_config`` on the ORM row when it delivers
+    a webhook. Redaction is the shared recursive key/value pass used for
+    events, plus header name/value pairs, so nested passwords, tokens, private
+    keys, and authorization headers are removed at any depth and in any casing.
+    Non-secret fields such as webhook URLs and timeouts stay.
+    """
+    redacted = redact_value(config or {})
+    if not isinstance(redacted, dict):
+        return {}
+    return _scrub_credential_shapes(redacted)
+
+
 def agent_to_dict(agent: RegisteredAgent, *, activity: str | None = None,
                   active_run: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
@@ -111,10 +187,7 @@ def agent_to_dict(agent: RegisteredAgent, *, activity: str | None = None,
         "parent_agent_id": agent.parent_agent_id,
         "status": agent.status,
         "description": agent.description,
-        "connector_config": {
-            k: ("***" if k in {"auth_token", "api_key", "secret"} else v)
-            for k, v in (agent.connector_config or {}).items()
-        },
+        "connector_config": _public_connector_config(agent.connector_config),
         "avatar_hue": agent.avatar_hue,
         "last_heartbeat_at": agent.last_heartbeat_at,
         "last_activity_at": agent.last_activity_at,
