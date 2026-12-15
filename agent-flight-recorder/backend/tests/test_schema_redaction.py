@@ -173,6 +173,11 @@ def test_redaction_pass_alias_and_compound_query_secrets():
     assert "nested-secret" not in nested and '"region": "iad"' in nested
     inner_quotes = redact_text('{"note": "{\'password\': \'sq-secret\'}"}')
     assert "sq-secret" not in inner_quotes
+    escaped = redact_text('{"note": "line\\n{\\"password\\": \\"secret\\"}\\tmore\\u00e9"}')
+    assert "secret" not in escaped
+    assert "\\n" in escaped and "\\\\n" not in escaped
+    assert "\\t" in escaped and "\\\\t" not in escaped
+    assert "é" in escaped and "\\\\u00e9" not in escaped
     chain = "&".join(f"field{i}=value{i}" for i in range(40))
     queried = redact_text(f"https://hooks.example/in?{chain}&private_key=hidden-secret&region=iad")
     assert "hidden-secret" not in queried and "value0" in queried and "region=iad" in queried

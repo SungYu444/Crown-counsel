@@ -4,6 +4,7 @@ Best-effort only: patterns cannot recognise every secret.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -172,15 +173,26 @@ def _redact_assignments(text: str) -> str:
     return "".join(out)
 
 
-def _json_unescape(value: str) -> str:
-    return (value.replace("\\\\", "\u0000")
-            .replace('\\"', '"')
-            .replace("\\'", "'")
-            .replace("\u0000", "\\"))
+def _json_unescape(value: str, quote: str) -> str | None:
+    """Decode JSON string contents. None when the text is not valid JSON."""
+    try:
+        if quote == "'":
+            value = (value.replace("\\\\", "\u0001")
+                     .replace("\\'", "\u0002")
+                     .replace('"', '\\"')
+                     .replace("\u0001", "\\\\")
+                     .replace("\u0002", "'"))
+        return json.loads('"' + value + '"')
+    except (json.JSONDecodeError, ValueError):
+        return None
 
 
 def _json_escape(value: str, quote: str) -> str:
-    return value.replace("\\", "\\\\").replace(quote, "\\" + quote)
+    """Encode text as JSON string contents, preserving ``\\n``, ``\\u`` and similar."""
+    encoded = json.dumps(value, ensure_ascii=False)[1:-1]
+    if quote == "'":
+        encoded = encoded.replace("\\'", "'").replace("'", "\\'").replace('\\"', '"')
+    return encoded
 
 
 def _redact_json_fields(text: str) -> str:
@@ -195,7 +207,9 @@ def _redact_json_fields(text: str) -> str:
         quote = match.group("q")
         if is_sensitive_key(name):
             return f"{quote}{name}{quote}: {quote}{REDACTED}{quote}"
-        unescaped = _json_unescape(match.group("value"))
+        unescaped = _json_unescape(match.group("value"), quote)
+        if unescaped is None:
+            return match.group(0)
         scanned = _redact_json_fields(unescaped)
         if scanned == unescaped:
             return match.group(0)
