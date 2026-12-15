@@ -45,6 +45,7 @@ _SECRETS = {
     "folded": "fold secret 9f3a",
     "folded_tail": "tail secret 9f3a",
     "after_empty": "afterempty-PLAINTEXT-9f3a",
+    "yaml_block": "yamlblock-PLAINTEXT-9f3a",
     "basic": "basic-PLAINTEXT-9f3a",
     "nested_line": "nestline-PLAINTEXT-9f3a",
     "camel_header": "camelhdr-PLAINTEXT-9f3a",
@@ -155,6 +156,7 @@ def _config() -> dict:
             "X-Api-Key: " + _SECRETS["after_empty"] + "\n"
             "Accept: application/json"
         ),
+        "setup_note": "password:\n  " + _SECRETS["yaml_block"] + "\nregion: iad",
         "camel_pair": {
             "headerName": "Authorization",
             "headerValue": _SECRETS["camel_header"],
@@ -269,6 +271,7 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
         f"X-Api-Key={REDACTED}\n"
         "Accept: application/json"
     )
+    assert public["setup_note"] == f"password={REDACTED}\nregion: iad"
     assert public["camel_pair"]["headerName"] == "Authorization"
     assert public["camel_pair"]["headerValue"] == REDACTED
     assert public["camel_pair"]["region"] == "us"

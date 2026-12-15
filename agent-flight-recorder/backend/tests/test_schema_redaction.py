@@ -118,3 +118,7 @@ def test_redaction_pass_alias_and_compound_query_secrets():
     block = "access_token:\nAuthorization: leftover-secret\nAccept: application/json"
     text = redact_text(block)
     assert "Authorization:" in text and "leftover-secret" in text
+    # A YAML value on the following line is still a secret.
+    yaml = redact_text("password:\n  yaml-secret-9f3a\nclient_secret:\nmy other secret")
+    assert "yaml-secret-9f3a" not in yaml and "my other secret" not in yaml
+    assert "password=" + REDACTED in yaml and "client_secret=" + REDACTED in yaml
