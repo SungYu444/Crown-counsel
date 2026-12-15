@@ -123,6 +123,7 @@ def _config() -> dict:
             {"Name": "Authorization", "Value": _SECRETS["pascal_header"], "region": "eu"},
             {"NAME": "X-Api-Key", "VALUE": _SECRETS["upper_header"]},
             {"Header-Name": "Bearer", "Header-Value": _SECRETS["header_name_value"]},
+            {"headerName": "Authorization", "headerVal": "hdrval-PLAINTEXT-9f3a", "region": "us"},
         ],
         "pairs": [
             ["Authorization", _SECRETS["pair_header"]],
@@ -247,6 +248,9 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
     assert public["cased_headers"][1]["VALUE"] == REDACTED
     assert public["cased_headers"][2]["Header-Name"] == "Bearer"
     assert public["cased_headers"][2]["Header-Value"] == REDACTED
+    assert public["cased_headers"][3]["headerName"] == "Authorization"
+    assert public["cased_headers"][3]["headerVal"] == REDACTED
+    assert public["cased_headers"][3]["region"] == "us"
     assert public["pairs"][0] == ["Authorization", REDACTED]
     assert public["pairs"][1] == ["Accept", "application/json"]
     assert public["pairs"][2] == ["input_tokens", 128]

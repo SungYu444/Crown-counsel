@@ -164,6 +164,11 @@ def test_redaction_pass_alias_and_compound_query_secrets():
     assert "input_tokens=120" in redact_text("input_tokens=120 loose-secret")
     glued = redact_text("input_tokens=120password=glued-secret")
     assert "glued-secret" not in glued and "input_tokens=120" in glued
+    empty_user = redact_text("redis://:empty-user-secret@cache.internal:6379/0")
+    assert "empty-user-secret" not in empty_user and "cache.internal" in empty_user
+    assert redact_text("https://hooks.example:443/hook") == "https://hooks.example:443/hook"
+    blob = redact_text('{"password": "json-secret", "refresh_token": "rt-secret", "region": "iad"}')
+    assert "json-secret" not in blob and "rt-secret" not in blob and '"region": "iad"' in blob
     chain = "&".join(f"field{i}=value{i}" for i in range(40))
     queried = redact_text(f"https://hooks.example/in?{chain}&private_key=hidden-secret&region=iad")
     assert "hidden-secret" not in queried and "value0" in queried and "region=iad" in queried

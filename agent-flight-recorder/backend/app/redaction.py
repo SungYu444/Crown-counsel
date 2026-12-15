@@ -61,8 +61,14 @@ _VALUE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"), REDACTED),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), REDACTED),
     (re.compile(r"\bafr_[A-Za-z0-9_-]{20,}\b"), REDACTED),
-    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s:/@]+:[^\s@/]+@"), r"\1" + REDACTED + "@"),
+    # Username may be empty (``redis://:secret@host``). ``host:port`` has no ``@``.
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s:/@]*:[^\s@/]+@"), r"\1" + REDACTED + "@"),
 ]
+
+_JSON_FIELD = re.compile(
+    r"(?P<q>['\"])(?P<name>[A-Za-z0-9]+(?:[_.-][A-Za-z0-9]+)*)(?P=q)\s*:\s*"
+    r"(?P=q)(?P<value>(?:\\.|(?!(?P=q)).)*)(?P=q)"
+)
 
 # Names use the same sensitivity rules as dict keys (private_key, cookie, jwt, …).
 # A value may be same-line, a YAML ``|``/``>`` block (including blank lines and an
@@ -166,12 +172,24 @@ def _redact_assignments(text: str) -> str:
     return "".join(out)
 
 
+def _redact_json_fields(text: str) -> str:
+    """Mask quoted ``"password": "..."`` fields inside a string blob."""
+    def repl(match: re.Match[str]) -> str:
+        name = match.group("name")
+        if not is_sensitive_key(name):
+            return match.group(0)
+        quote = match.group("q")
+        return f"{quote}{name}{quote}: {quote}{REDACTED}{quote}"
+
+    return _JSON_FIELD.sub(repl, text)
+
+
 def redact_text(text: str) -> str:
     # PEM and other value patterns run first so a multiline private key is
     # removed before an assignment match can strip only its BEGIN line.
     for pattern, repl in _VALUE_PATTERNS:
         text = pattern.sub(repl, text)
-    return _redact_assignments(text)
+    return _redact_json_fields(_redact_assignments(text))
 
 
 def redact_value(value: Any, depth: int = 0) -> Any:

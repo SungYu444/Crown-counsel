@@ -104,7 +104,7 @@ def _activity_state(agent: RegisteredAgent, active_run: Run | None,
 
 
 _HEADER_NAME_KEYS = {"name", "key", "header", "header_name"}
-_HEADER_VALUE_KEYS = {"value", "val", "header_value"}
+_HEADER_VALUE_KEYS = {"value", "val", "header_value", "header_val"}
 _HEADER_LINE = re.compile(r"^(\s*)([^:]+?)(\s*:\s*)(.*)$")
 _LINE_BREAK = re.compile(r"(\r\n|\n|\r)")
 
