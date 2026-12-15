@@ -47,6 +47,10 @@ _SECRETS = {
     "nested_line": "nestline-PLAINTEXT-9f3a",
     "camel_header": "camelhdr-PLAINTEXT-9f3a",
     "token_string": "tokstr-PLAINTEXT-9f3a",
+    "db_pass": "dbpass-PLAINTEXT-9f3a",
+    "query_access": "qaccess-PLAINTEXT-9f3a",
+    "query_refresh": "qrefresh-PLAINTEXT-9f3a",
+    "query_client": "qclient-PLAINTEXT-9f3a",
 }
 
 
@@ -144,6 +148,15 @@ def _config() -> dict:
         },
         "usage": {"name": "input_tokens", "value": 128},
         "usage_text": {"name": "input_tokens", "value": _SECRETS["token_string"]},
+        "mysql": {"host": "db.example", "user": "app", "pass": _SECRETS["db_pass"]},
+        "callback_url": (
+            "https://hooks.example/cb?client_id=public-client"
+            f"&access_token={_SECRETS['query_access']}"
+            f"&refresh_token={_SECRETS['query_refresh']}"
+            f"&auth_token={_SECRETS['auth_token']}"
+            f"&client_secret={_SECRETS['query_client']}"
+            "&region=iad"
+        ),
     }
 
 
@@ -235,6 +248,11 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
     assert public["usage"] == {"name": "input_tokens", "value": 128}
     assert public["usage_text"]["name"] == "input_tokens"
     assert public["usage_text"]["value"] == REDACTED
+    assert public["mysql"] == {"host": "db.example", "user": "app", "pass": REDACTED}
+    callback = public["callback_url"]
+    assert "client_id=public-client" in callback and "region=iad" in callback
+    for key in ("access_token", "refresh_token", "auth_token", "client_secret"):
+        assert f"{key}={REDACTED}" in callback
     for key in ("password", "token", "access_token", "refresh_token", "client_secret",
                 "private_key", "auth_token", "api_key", "secret", "PASSWORD",
                 "AccessToken", "Api_Key", "ClientSecret"):

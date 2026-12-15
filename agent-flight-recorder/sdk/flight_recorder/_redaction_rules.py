@@ -10,7 +10,7 @@ from typing import Any
 REDACTED = "[REDACTED]"
 
 _SENSITIVE_SEGMENTS = {
-    "password", "passwd", "pwd", "secret", "secrets", "token", "tokens", "authorization",
+    "password", "passwd", "pwd", "pass", "secret", "secrets", "token", "tokens", "authorization",
     "auth", "cookie", "cookies", "credential", "credentials", "apikey", "privatekey",
     "passphrase", "signature", "jwt", "bearer",
 }
@@ -61,7 +61,11 @@ _VALUE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"), REDACTED),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), REDACTED),
     (re.compile(r"\bafr_[A-Za-z0-9_-]{20,}\b"), REDACTED),
-    (re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key)\s*[=:]\s*[^\s,;&\"']+"),
+    # Prefixes such as access_, refresh_, and client_ are part of the name. A bare
+    # ``\btoken`` misses them because ``_`` is a word character. Longer aliases come
+    # first so ``password`` is not consumed as ``pass``.
+    (re.compile(r"(?i)\b((?:[A-Za-z0-9]+[_-])*(?:password|passwd|pwd|pass|secret|token|api[_-]?key))"
+                r"\s*[=:]\s*[^\s,;&\"']+"),
      r"\1=" + REDACTED),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s:/@]+:[^\s@/]+@"), r"\1" + REDACTED + "@"),
 ]

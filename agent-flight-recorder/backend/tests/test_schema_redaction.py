@@ -99,3 +99,18 @@ def test_redaction_patterns(secret):
 def test_redaction_assignment_and_url_credentials():
     out = redact_text("connect postgres://admin:hunter2@db/x failed; password=hunter2")
     assert "hunter2" not in out
+
+
+def test_redaction_pass_alias_and_compound_query_secrets():
+    out = redact_text(
+        "https://hooks.example/in?client_id=public&access_token=at-secret"
+        "&refresh_token=rt-secret&auth_token=auth-secret&client_secret=cs-secret&region=iad"
+    )
+    for secret in ("at-secret", "rt-secret", "auth-secret", "cs-secret"):
+        assert secret not in out
+    assert "client_id=public" in out and "region=iad" in out
+    assert "access_token=" + REDACTED in out
+    nested = redact_value({"mysql": {"host": "db.example", "user": "app", "pass": "db-secret"},
+                           "compass": "north", "passage": "open"})
+    assert nested["mysql"] == {"host": "db.example", "user": "app", "pass": REDACTED}
+    assert nested["compass"] == "north" and nested["passage"] == "open"
