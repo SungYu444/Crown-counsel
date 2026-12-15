@@ -172,14 +172,34 @@ def _redact_assignments(text: str) -> str:
     return "".join(out)
 
 
+def _json_unescape(value: str) -> str:
+    return (value.replace("\\\\", "\u0000")
+            .replace('\\"', '"')
+            .replace("\\'", "'")
+            .replace("\u0000", "\\"))
+
+
+def _json_escape(value: str, quote: str) -> str:
+    return value.replace("\\", "\\\\").replace(quote, "\\" + quote)
+
+
 def _redact_json_fields(text: str) -> str:
-    """Mask quoted ``"password": "..."`` fields inside a string blob."""
+    """Mask quoted ``"password": "..."`` fields inside a string blob.
+
+    A non-sensitive value is still scanned, including escaped JSON nested in
+    that string, so ``"note": "{\\"password\\": \\"x\\"}"`` does not hide the
+    inner secret.
+    """
     def repl(match: re.Match[str]) -> str:
         name = match.group("name")
-        if not is_sensitive_key(name):
-            return match.group(0)
         quote = match.group("q")
-        return f"{quote}{name}{quote}: {quote}{REDACTED}{quote}"
+        if is_sensitive_key(name):
+            return f"{quote}{name}{quote}: {quote}{REDACTED}{quote}"
+        unescaped = _json_unescape(match.group("value"))
+        scanned = _redact_json_fields(unescaped)
+        if scanned == unescaped:
+            return match.group(0)
+        return f"{quote}{name}{quote}: {quote}{_json_escape(scanned, quote)}{quote}"
 
     return _JSON_FIELD.sub(repl, text)
 
