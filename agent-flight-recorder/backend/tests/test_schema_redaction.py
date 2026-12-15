@@ -137,3 +137,26 @@ def test_redaction_pass_alias_and_compound_query_secrets():
                    "cr-secret", "az-secret", "ak-secret", "au-secret", "br-secret", "sg-secret"):
         assert secret not in url, secret
     assert "client_id=public" in url and "region=iad" in url and "input_tokens=120" in url
+    pem_body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"
+    pem = (
+        "private_key: -----BEGIN PRIVATE KEY-----\n"
+        f"{pem_body}\n"
+        "-----END PRIVATE KEY-----\n"
+        "region: iad"
+    )
+    redacted_pem = redact_text(pem)
+    assert pem_body not in redacted_pem and "BEGIN PRIVATE KEY" not in redacted_pem
+    assert "region: iad" in redacted_pem
+    folded = redact_text("Authorization: bearer\n part:of-the-secret\nAccept: application/json")
+    assert "of-the-secret" not in folded and "Accept: application/json" in folded
+    plain_block = redact_text("password: |\nplain-block-secret\nregion: iad")
+    assert "plain-block-secret" not in plain_block and "region: iad" in plain_block
+    blank_block = redact_text("password: |\n  line-one\n\n  line-two\nregion: iad")
+    assert "line-one" not in blank_block and "line-two" not in blank_block
+    assert "region: iad" in blank_block
+    redact_text("input_tokens=" + "²")
+    redact_text("input_tokens=" + ("9" * 5000))
+    assert redact_text("input_tokens=120") == "input_tokens=120"
+    chain = "&".join(f"field{i}=value{i}" for i in range(40))
+    queried = redact_text(f"https://hooks.example/in?{chain}&private_key=hidden-secret&region=iad")
+    assert "hidden-secret" not in queried and "value0" in queried and "region=iad" in queried

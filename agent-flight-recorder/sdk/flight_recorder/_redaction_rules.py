@@ -65,30 +65,44 @@ _VALUE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 # Names use the same sensitivity rules as dict keys (private_key, cookie, jwt, …).
-# A value may be same-line, a YAML ``|``/``>`` block, or the next plain line.
-# The next line is not consumed when it is another ``Name:`` header.
+# A value may be same-line, a YAML ``|``/``>`` block (including blank lines and an
+# unindented body), or the next plain line. Indented continuations stay with the
+# value even when they contain a colon. The value stops before ``=`` and ``?`` so
+# a later query parameter is its own match and scanning stays linear.
 _ASSIGNMENT = re.compile(
     r"(?i)\b([A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*)"
-    r"[^\S\r\n]*[=:]"
     r"(?:"
-    r"[^\S\r\n]*[|>][0-9+-]*[^\S\r\n]*\r?\n(?:[^\S\r\n]+[^\r\n]*\r?\n?)*"
+    # query-style: the value cannot contain another assignment
+    r"[^\S\r\n]*=[^\S\r\n]*[^\s&=?]+"
     r"|"
-    r"[^\S\r\n]*[^\r\n&]+"
-    r"(?:\r?\n[^\S\r\n]+(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]*)*"
+    # YAML block scalar, including blank lines and one unindented non-header line
+    r"[^\S\r\n]*:[^\S\r\n]*[|>][0-9+-]*[^\S\r\n]*\r?\n"
+    r"(?:[^\S\r\n]*\r?\n|[^\S\r\n]+\S[^\r\n]*|(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]+)*"
     r"|"
-    r"\r?\n[^\S\r\n]*(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]+"
-    r"(?:\r?\n[^\S\r\n]+(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]*)*"
+    # rest of a header line, plus indented continuations even if they contain ':'
+    r"[^\S\r\n]*:[^\S\r\n]*[^\r\n]+"
+    r"(?:\r?\n[^\S\r\n]+\S[^\r\n]*)*"
+    r"|"
+    # value on the next line, when that line is not a new header
+    r"[^\S\r\n]*:\r?\n[^\S\r\n]*(?![A-Za-z0-9_.-]+[^\S\r\n]*:)[^\r\n]+"
+    r"(?:\r?\n[^\S\r\n]+\S[^\r\n]*)*"
     r")"
 )
 
 
-def _redact_assignments(text: str) -> str:
-    """Mask ``name=value`` and ``name: value`` when ``name`` is a secret key.
+def _is_ascii_token_count(name: str, first_line: str) -> bool:
+    """True for a short ASCII integer under a token-count key. Never raises."""
+    if not first_line.isascii() or not first_line.isdigit() or len(first_line) > 18:
+        return False
+    try:
+        number = int(first_line)
+    except ValueError:
+        return False
+    return is_token_count(name, number)
 
-    A non-secret name does not consume the rest of the match. Otherwise
-    ``https://host?private_key=secret`` would hide ``private_key`` inside the
-    scheme's value and the secret would never be visited.
-    """
+
+def _redact_assignments(text: str) -> str:
+    """Mask ``name=value`` and ``name: value`` when ``name`` is a secret key."""
     out: list[str] = []
     pos = 0
     while True:
@@ -97,18 +111,19 @@ def _redact_assignments(text: str) -> str:
             out.append(text[pos:])
             break
         name = match.group(1)
-        name_end = match.start(1) + len(name)
         rest = match.group(0)[len(name):].lstrip(" \t")
         if rest[:1] in "=:":
-            rest = rest[1:].strip()
+            rest = rest[1:].lstrip(" \t")
         first_line = rest.splitlines()[0].strip() if rest else ""
-        keep = (
-            not is_sensitive_key(name)
-            or (first_line.isdigit() and is_token_count(name, int(first_line)))
-        )
-        if keep:
-            out.append(text[pos:name_end])
-            pos = name_end
+        if not is_sensitive_key(name) or _is_ascii_token_count(name, first_line):
+            # Jump to a later assignment inside this match so a URL scheme cannot
+            # hide ``password=...``. Positions only move forward.
+            inner = _ASSIGNMENT.search(text, match.start(1) + len(name))
+            cut = inner.start() if inner is not None and inner.start() < match.end() else match.end()
+            if cut <= pos:
+                cut = match.end()
+            out.append(text[pos:cut])
+            pos = cut
             continue
         out.append(text[pos:match.start()])
         out.append(f"{name}={REDACTED}")
@@ -117,10 +132,11 @@ def _redact_assignments(text: str) -> str:
 
 
 def redact_text(text: str) -> str:
-    text = _redact_assignments(text)
+    # PEM and other value patterns run first so a multiline private key is
+    # removed before an assignment match can strip only its BEGIN line.
     for pattern, repl in _VALUE_PATTERNS:
         text = pattern.sub(repl, text)
-    return text
+    return _redact_assignments(text)
 
 
 def redact_value(value: Any, depth: int = 0) -> Any:
