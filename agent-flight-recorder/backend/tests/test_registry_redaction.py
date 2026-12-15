@@ -43,6 +43,7 @@ _SECRETS = {
     "dict_line": "dictline-PLAINTEXT-9f3a",
     "multiline": "multi-PLAINTEXT-9f3a",
     "folded": "fold secret 9f3a",
+    "folded_tail": "tail secret 9f3a",
     "basic": "basic-PLAINTEXT-9f3a",
     "nested_line": "nestline-PLAINTEXT-9f3a",
     "camel_header": "camelhdr-PLAINTEXT-9f3a",
@@ -139,6 +140,11 @@ def _config() -> dict:
         "folded_header": (
             "Authorization: bearer\n"
             " " + _SECRETS["folded"] + "\n"
+            "Accept: application/json"
+        ),
+        "folded_preredacted": (
+            "Authorization: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcdefghijk\n"
+            " " + _SECRETS["folded_tail"] + "\n"
             "Accept: application/json"
         ),
         "camel_pair": {
@@ -242,6 +248,12 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
         f" {REDACTED}\n"
         "Accept: application/json"
     )
+    assert public["folded_preredacted"] == (
+        f"Authorization: {REDACTED}\n"
+        f" {REDACTED}\n"
+        "Accept: application/json"
+    )
+    assert "eyJhbGciOiJIUzI1NiJ9" not in public["folded_preredacted"]
     assert public["camel_pair"]["headerName"] == "Authorization"
     assert public["camel_pair"]["headerValue"] == REDACTED
     assert public["camel_pair"]["region"] == "us"

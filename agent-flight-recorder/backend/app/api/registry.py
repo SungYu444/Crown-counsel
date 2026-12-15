@@ -171,9 +171,12 @@ def _redact_header_line(item: str) -> str:
             lead = len(part) - len(part.lstrip(" \t"))
             out.append(part[:lead] + REDACTED)
             continue
-        redacted = _redact_one_header_line(part)
-        fold_secret = redacted != part
-        out.append(redacted)
+        # A sensitive name still folds when value redaction already rewrote the
+        # first line, so ``Authorization: [REDACTED]`` does not leave the
+        # indented remainder of a JWT or API key visible.
+        match = _HEADER_LINE.match(part)
+        fold_secret = match is not None and is_sensitive_key(match.group(2).strip())
+        out.append(_redact_one_header_line(part))
     return "".join(out)
 
 
