@@ -41,6 +41,12 @@ _SECRETS = {
     "header_name_value": "hname-PLAINTEXT-9f3a",
     "pair_header": "pair-PLAINTEXT-9f3a",
     "dict_line": "dictline-PLAINTEXT-9f3a",
+    "multiline": "multi-PLAINTEXT-9f3a",
+    "folded": "fold secret 9f3a",
+    "basic": "basic-PLAINTEXT-9f3a",
+    "nested_line": "nestline-PLAINTEXT-9f3a",
+    "camel_header": "camelhdr-PLAINTEXT-9f3a",
+    "token_string": "tokstr-PLAINTEXT-9f3a",
 }
 
 
@@ -119,6 +125,25 @@ def _config() -> dict:
             "line": "Authorization: " + _SECRETS["dict_line"],
             "ok": "Accept: application/json",
         },
+        "raw_headers": "Authorization: Basic " + _SECRETS["basic"],
+        "nested_lines": [["Authorization: " + _SECRETS["nested_line"]]],
+        "header_block": (
+            "Accept: application/json\n"
+            "Authorization: " + _SECRETS["multiline"] + "\n"
+            "X-Request-Id: keep-me"
+        ),
+        "folded_header": (
+            "Authorization: bearer\n"
+            " " + _SECRETS["folded"] + "\n"
+            "Accept: application/json"
+        ),
+        "camel_pair": {
+            "headerName": "Authorization",
+            "headerValue": _SECRETS["camel_header"],
+            "region": "us",
+        },
+        "usage": {"name": "input_tokens", "value": 128},
+        "usage_text": {"name": "input_tokens", "value": _SECRETS["token_string"]},
     }
 
 
@@ -192,6 +217,24 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
     assert public["pairs"][3] == ["region", "iad"]
     assert public["notes"]["line"] == f"Authorization: {REDACTED}"
     assert public["notes"]["ok"] == "Accept: application/json"
+    assert public["raw_headers"] == f"Authorization: {REDACTED}"
+    assert public["nested_lines"] == [[f"Authorization: {REDACTED}"]]
+    assert public["header_block"] == (
+        "Accept: application/json\n"
+        f"Authorization: {REDACTED}\n"
+        "X-Request-Id: keep-me"
+    )
+    assert public["folded_header"] == (
+        f"Authorization: {REDACTED}\n"
+        f" {REDACTED}\n"
+        "Accept: application/json"
+    )
+    assert public["camel_pair"]["headerName"] == "Authorization"
+    assert public["camel_pair"]["headerValue"] == REDACTED
+    assert public["camel_pair"]["region"] == "us"
+    assert public["usage"] == {"name": "input_tokens", "value": 128}
+    assert public["usage_text"]["name"] == "input_tokens"
+    assert public["usage_text"]["value"] == REDACTED
     for key in ("password", "token", "access_token", "refresh_token", "client_secret",
                 "private_key", "auth_token", "api_key", "secret", "PASSWORD",
                 "AccessToken", "Api_Key", "ClientSecret"):
