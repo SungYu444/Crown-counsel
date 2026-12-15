@@ -18,7 +18,7 @@ from app.errors import ApiError
 from app.gateway import VALID_ROLES, VALID_RUNTIMES
 from app.models import AuditLog, RegisteredAgent, Run
 from app.reconstruction import RunStatus
-from app.redaction import REDACTED, _segments, is_sensitive_key, redact_value
+from app.redaction import REDACTED, _segments, is_sensitive_key, is_token_count, redact_value
 from app.services import run_status, utcnow
 
 router = APIRouter(prefix="/api/registry", tags=["registry"])
@@ -103,28 +103,36 @@ def _activity_state(agent: RegisteredAgent, active_run: Run | None,
     return "idle" if online else "offline"
 
 
-_HEADER_NAME_KEYS = ("name", "key", "header", "header_name")
+_HEADER_NAME_KEYS = {"name", "key", "header", "header_name"}
 _HEADER_VALUE_KEYS = {"value", "val", "header_value"}
 _HEADER_LINE = re.compile(r"^(\s*)([^:]+?)(\s*:\s*)(.*)$", re.S)
 
 
-def _is_header_collection(key: str) -> bool:
-    return any(seg in {"header", "headers"} for seg in _segments(key))
+def _canonical_key(key: str) -> str:
+    return "_".join(_segments(key))
 
 
 def _redact_header_entry(item: dict[str, Any]) -> dict[str, Any]:
     """Mask values of header entries addressed by name, not by the value's key.
 
-    ``{"name": "Authorization", "value": "..."}`` survives key-based redaction
-    because ``value`` is not itself a credential field.
+    ``{"Name": "Authorization", "Value": "..."}`` survives key-based redaction
+    because ``Value`` is not itself a credential field. Name and value keys are
+    matched in any casing (``NAME`` / ``Header-Value``).
     """
-    names = [item[k] for k in _HEADER_NAME_KEYS if isinstance(item.get(k), str)]
+    names = [
+        val for key, val in item.items()
+        if isinstance(key, str) and isinstance(val, str) and _canonical_key(key) in _HEADER_NAME_KEYS
+    ]
     if not any(is_sensitive_key(name) for name in names):
         return item
-    return {
-        k: REDACTED if k in _HEADER_VALUE_KEYS or (isinstance(k, str) and is_sensitive_key(k)) else v
-        for k, v in item.items()
-    }
+    redacted: dict[str, Any] = {}
+    for key, val in item.items():
+        canon = _canonical_key(key) if isinstance(key, str) else ""
+        if canon in _HEADER_VALUE_KEYS or (isinstance(key, str) and is_sensitive_key(key)):
+            redacted[key] = REDACTED
+        else:
+            redacted[key] = val
+    return redacted
 
 
 def _redact_header_line(item: str) -> str:
@@ -134,29 +142,40 @@ def _redact_header_line(item: str) -> str:
     return f"{match.group(1)}{match.group(2)}{match.group(3)}{REDACTED}"
 
 
+def _is_credential_pair(value: list[Any]) -> bool:
+    """True for ``["Authorization", "<secret>"]`` style header pairs.
+
+    Numeric token counts such as ``["input_tokens", 128]`` stay.
+    """
+    if len(value) != 2 or not isinstance(value[0], str):
+        return False
+    if is_token_count(value[0], value[1]):
+        return False
+    return is_sensitive_key(value[0])
+
+
 def _scrub_credential_shapes(value: Any, depth: int = 0) -> Any:
     """Catch credential shapes that are not stored under a sensitive key.
 
-    Key-based redaction leaves ``{"name": "Authorization", "value": "..."}``
-    and ``"Authorization: ..."`` lines intact. Those show up in header lists
-    and in nested dicts.
+    Key-based redaction leaves name/value pairs, two-element header arrays,
+    and ``Authorization: ...`` lines intact. Those show up in any casing, inside
+    lists, and as ordinary dict values.
     """
     if depth > 20:
         return value
-    if isinstance(value, list):
-        return [_scrub_credential_shapes(item, depth + 1) for item in value]
+    if isinstance(value, str):
+        return _redact_header_line(value)
+    if isinstance(value, (list, tuple)):
+        items = list(value)
+        if _is_credential_pair(items):
+            return [_scrub_credential_shapes(items[0], depth + 1), REDACTED]
+        return [_scrub_credential_shapes(item, depth + 1) for item in items]
     if not isinstance(value, dict):
         return value
-    out: dict[str, Any] = {}
-    for key, item in value.items():
-        if isinstance(key, str) and _is_header_collection(key) and isinstance(item, list):
-            out[key] = [
-                _redact_header_line(entry) if isinstance(entry, str)
-                else _scrub_credential_shapes(entry, depth + 1)
-                for entry in item
-            ]
-        else:
-            out[key] = _scrub_credential_shapes(item, depth + 1)
+    out = {
+        key: _scrub_credential_shapes(item, depth + 1)
+        for key, item in value.items()
+    }
     return _redact_header_entry(out)
 
 

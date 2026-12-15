@@ -36,6 +36,11 @@ _SECRETS = {
     "list_password": "list-PLAINTEXT-9f3a",
     "url_password": "urlpw-PLAINTEXT-9f3a",
     "named_value": "named-PLAINTEXT-9f3a",
+    "pascal_header": "pascal-PLAINTEXT-9f3a",
+    "upper_header": "upper-PLAINTEXT-9f3a",
+    "header_name_value": "hname-PLAINTEXT-9f3a",
+    "pair_header": "pair-PLAINTEXT-9f3a",
+    "dict_line": "dictline-PLAINTEXT-9f3a",
 }
 
 
@@ -99,6 +104,21 @@ def _config() -> dict:
             {"key": "region", "value": "iad"},
             {"key": "password", "value": _SECRETS["password"]},
         ],
+        "cased_headers": [
+            {"Name": "Authorization", "Value": _SECRETS["pascal_header"], "region": "eu"},
+            {"NAME": "X-Api-Key", "VALUE": _SECRETS["upper_header"]},
+            {"Header-Name": "Bearer", "Header-Value": _SECRETS["header_name_value"]},
+        ],
+        "pairs": [
+            ["Authorization", _SECRETS["pair_header"]],
+            ["Accept", "application/json"],
+            ["input_tokens", 128],
+            ["region", "iad"],
+        ],
+        "notes": {
+            "line": "Authorization: " + _SECRETS["dict_line"],
+            "ok": "Accept: application/json",
+        },
     }
 
 
@@ -159,6 +179,19 @@ def test_nested_and_cased_secrets_are_removed_and_neighbors_stay():
     assert public["settings"][0] == {"key": "region", "value": "iad"}
     assert public["settings"][1]["key"] == "password"
     assert public["settings"][1]["value"] == REDACTED
+    assert public["cased_headers"][0]["Name"] == "Authorization"
+    assert public["cased_headers"][0]["Value"] == REDACTED
+    assert public["cased_headers"][0]["region"] == "eu"
+    assert public["cased_headers"][1]["NAME"] == "X-Api-Key"
+    assert public["cased_headers"][1]["VALUE"] == REDACTED
+    assert public["cased_headers"][2]["Header-Name"] == "Bearer"
+    assert public["cased_headers"][2]["Header-Value"] == REDACTED
+    assert public["pairs"][0] == ["Authorization", REDACTED]
+    assert public["pairs"][1] == ["Accept", "application/json"]
+    assert public["pairs"][2] == ["input_tokens", 128]
+    assert public["pairs"][3] == ["region", "iad"]
+    assert public["notes"]["line"] == f"Authorization: {REDACTED}"
+    assert public["notes"]["ok"] == "Accept: application/json"
     for key in ("password", "token", "access_token", "refresh_token", "client_secret",
                 "private_key", "auth_token", "api_key", "secret", "PASSWORD",
                 "AccessToken", "Api_Key", "ClientSecret"):
@@ -191,6 +224,9 @@ def test_read_endpoints_hide_secrets_and_the_stored_row_keeps_them(client, keys,
             "oauth": {"client_id": "public-client", "password": "nested-" + secret},
             "endpoints": [{"url": "https://a.example", "Api_Key": "cased-" + secret}],
             "headers": [{"name": "Authorization", "value": "header-" + secret}],
+            "cased_headers": [{"Name": "Authorization", "Value": "cased-" + secret}],
+            "pairs": [["Authorization", "pair-" + secret], ["Accept", "application/json"]],
+            "notes": {"line": "Authorization: line-" + secret},
         },
     })
     assert created.status_code == 201, created.text
