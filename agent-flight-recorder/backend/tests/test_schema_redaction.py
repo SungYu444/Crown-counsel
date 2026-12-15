@@ -169,3 +169,9 @@ def test_redaction_pass_alias_and_compound_query_secrets():
     assert "client.id=public" in dotted
     split = redact_text("password=first;api_key=semi-secret,refresh_token=comma-secret")
     assert "semi-secret" not in split and "comma-secret" not in split and "first" not in split
+    spaced = redact_text("password=my secret phrase&region=iad")
+    assert "my secret phrase" not in spaced and "region=iad" in spaced
+    basic = redact_text("Authorization=Basic dXNlcjpwYXNz")
+    assert "dXNlcjpwYXNz" not in basic and "Basic" not in basic
+    embedded = redact_text("token=abc=def=ghi")
+    assert "abc=def=ghi" not in embedded
