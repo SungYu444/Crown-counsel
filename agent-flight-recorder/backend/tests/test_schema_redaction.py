@@ -157,6 +157,9 @@ def test_redaction_pass_alias_and_compound_query_secrets():
     redact_text("input_tokens=" + "²")
     redact_text("input_tokens=" + ("9" * 5000))
     assert redact_text("input_tokens=120") == "input_tokens=120"
+    counted = redact_text("input_tokens=120 region=iad password=hunter2")
+    assert counted.startswith("input_tokens=120")
+    assert "region=iad" in counted and "hunter2" not in counted
     chain = "&".join(f"field{i}=value{i}" for i in range(40))
     queried = redact_text(f"https://hooks.example/in?{chain}&private_key=hidden-secret&region=iad")
     assert "hidden-secret" not in queried and "value0" in queried and "region=iad" in queried

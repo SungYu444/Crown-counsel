@@ -102,6 +102,14 @@ def _is_ascii_token_count(name: str, first_line: str) -> bool:
     return is_token_count(name, number)
 
 
+def _token_count_prefix(name: str, value: str) -> str | None:
+    """Leading counter in ``input_tokens=120 more text``, or None."""
+    matched = re.match(r"(\d{1,18})(?!\d)", value)
+    if matched is None or not _is_ascii_token_count(name, matched.group(1)):
+        return None
+    return matched.group(1)
+
+
 def _redact_assignments(text: str) -> str:
     """Mask ``name=value`` and ``name: value`` when ``name`` is a secret key."""
     out: list[str] = []
@@ -115,12 +123,20 @@ def _redact_assignments(text: str) -> str:
         rest = match.group(0)[len(name):].lstrip(" \t")
         if rest[:1] in "=:":
             rest = rest[1:].lstrip(" \t")
-        first_line = rest.splitlines()[0].strip() if rest else ""
-        if not is_sensitive_key(name) or _is_ascii_token_count(name, first_line):
+        if not is_sensitive_key(name):
             # Jump to a later assignment inside this match so a URL scheme cannot
             # hide ``password=...``. Positions only move forward.
             inner = _ASSIGNMENT.search(text, match.start(1) + len(name))
             cut = inner.start() if inner is not None and inner.start() < match.end() else match.end()
+            if cut <= pos:
+                cut = match.end()
+            out.append(text[pos:cut])
+            pos = cut
+            continue
+        prefix = _token_count_prefix(name, rest)
+        if prefix is not None:
+            # Keep ``input_tokens=120`` and resume so later text on the line is scanned.
+            cut = match.start() + (len(match.group(0)) - len(rest)) + len(prefix)
             if cut <= pos:
                 cut = match.end()
             out.append(text[pos:cut])
