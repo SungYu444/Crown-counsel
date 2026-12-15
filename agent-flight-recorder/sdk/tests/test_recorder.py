@@ -441,7 +441,7 @@ def test_redaction_rules_in_sync_with_server(backend_schema):
     from flight_recorder import _redaction_rules as client
     samples = ["token", "accessToken", "input_tokens", "max_tokens", "Authorization", "cookie",
                "client_secret", "x-api-key", "totalTokenCount", "name", "tool_name",
-               "privateKey", "session_key", "passphrase"]
+               "privateKey", "session_key", "passphrase", "pass", "db_pass", "compass"]
     for k in samples:
         assert client.is_sensitive_key(k) == server.is_sensitive_key(k), k
         assert client.is_token_count(k, 1) == server.is_token_count(k, 1), k
